@@ -2,6 +2,7 @@
 
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
+use Tests\Support\BrowserIsolation;
 
 require dirname(__DIR__).'/tests/bootstrap.php';
 
@@ -26,7 +27,6 @@ if (! is_dir($sessions)) {
 }
 config([
     'session.driver' => 'file', 'session.files' => $sessions,
-    'inertia.ssr.enabled' => true, 'inertia.ssr.throw_on_error' => true,
-    'inertia.ssr.url' => 'http://127.0.0.1:13714', 'inertia.devtools.enabled' => false,
 ]);
+BrowserIsolation::configure();
 $app->handleRequest(Request::capture());

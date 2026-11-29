@@ -1,0 +1,71 @@
+name: Foundation quality
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: shivammathur/setup-php@db91e1a0e48e84637d325a7ee4d2677e146ceec4 # 2.36.0
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_sqlite
+          coverage: none
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer check-platform-reqs
+      - run: composer audit --locked
+      - run: php scripts/check-secrets.php
+      - run: composer lint
+      - run: composer analyse
+      - run: composer test
+      - run: php scripts/types.php --check
+      - run: npm ci
+      - run: npm audit
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: php artisan filament:assets
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+  database-compatibility:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - image: mysql:8.4
+            connection: mysql
+            health: 'mysqladmin ping -h 127.0.0.1 --silent'
+          - image: mariadb:11.4
+            connection: mariadb
+            health: 'healthcheck.sh --connect --innodb_initialized'
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_DATABASE: aspekt_test
+          MYSQL_USER: aspekt_test
+          MYSQL_PASSWORD: synthetic-ci-only
+          MYSQL_ROOT_PASSWORD: synthetic-root-ci-only
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="${{ matrix.health }}"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: shivammathur/setup-php@db91e1a0e48e84637d325a7ee4d2677e146ceec4 # 2.36.0
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_mysql, pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer test
+        env:
+          CI: 'true'
+          TEST_DB_CONNECTION: ${{ matrix.connection }}
+          TEST_DB_PASSWORD: synthetic-ci-only
