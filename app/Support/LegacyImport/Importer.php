@@ -51,6 +51,7 @@ final class Importer
             }
             $plan = $this->prepare($source, $manifest);
             $previous = $this->target->table('legacy_import_runs')->where('source_namespace', $manifest->data['namespace'])->first();
+            $this->assertExecution($source, $locked);
             if ($previous && $previous->status === 'completed') {
                 if ($resumeRunId !== null && $resumeRunId !== (int) $previous->id) {
                     throw new ImportFailure('resume_identity');
@@ -89,16 +90,20 @@ final class Importer
                     continue;
                 }
                 foreach (array_chunk(array_keys($plan['source'][$table]), 100) as $ids) {
-                    $this->target->transaction(function () use ($plan, $manifest, $runId, $table, $ids): void {
+                    $this->assertExecution($source, $locked);
+                    $this->target->transaction(function () use ($plan, $manifest, $runId, $table, $ids, $source, $locked): void {
                         foreach ($ids as $id) {
                             $this->persist($plan, $manifest, $runId, $table, $id);
                         }
                         $this->checkpoint($runId, $table, $ids[array_key_last($ids)]);
+                        $this->assertExecution($source, $locked);
                     });
+                    $this->inject('after_batch_commit', $table, $ids[array_key_last($ids)]);
                 }
             }
             foreach ($plan['source']['orders'] as $id => $order) {
-                $this->target->transaction(function () use ($plan, $manifest, $runId, $id): void {
+                $this->assertExecution($source, $locked);
+                $this->target->transaction(function () use ($plan, $manifest, $runId, $id, $source, $locked): void {
                     $this->persist($plan, $manifest, $runId, 'orders', $id);
                     foreach (['order_items', 'order_comments'] as $table) {
                         foreach ($plan['source'][$table] as $childId => $child) {
@@ -109,12 +114,15 @@ final class Importer
                     }
                     $this->checkpoint($runId, 'orders', $id);
                     $this->inject('before_aggregate_commit', 'orders', $id);
+                    $this->assertExecution($source, $locked);
                 });
             }
+            $this->assertExecution($source, $locked);
             $this->target->table('legacy_import_runs')->where('id', $runId)->update(['stage' => 'sequences']);
             $this->inject('before_sequences', '', 0);
             // DDL is intentionally separate from DML. Repeating AUTO_INCREMENT is idempotent.
             foreach (Registry::tables() as $table) {
+                $this->assertExecution($source, $locked);
                 $next = max(Canonical::integer($manifest->data['high_water'][$table]), Canonical::integer($this->target->table($table)->max('id') ?? 0) + 1);
                 if ($this->target->getDriverName() === 'sqlite') {
                     if ($this->target->table('sqlite_sequence')->where('name', $table)->exists()) {
@@ -126,8 +134,10 @@ final class Importer
                     $this->target->statement("ALTER TABLE `{$table}` AUTO_INCREMENT = {$next}");
                 }
                 $this->inject('after_sequence_ddl', $table, 0);
+                $this->assertExecution($source, $locked);
                 $this->checkpoint($runId, 'sequence:'.$table, $next);
             }
+            $this->assertExecution($source, $locked);
             $this->target->table('legacy_import_runs')->where('id', $runId)->update([
                 'status' => 'completed', 'stage' => 'reconciled', 'active_namespace' => null,
                 'counts' => Canonical::encode($this->report($plan)), 'updated_at' => now(),
@@ -137,6 +147,9 @@ final class Importer
         } catch (\Throwable $failure) {
             if ($runId !== null) {
                 try {
+                    if ($locked) {
+                        $this->assertWriterLock();
+                    }
                     $this->target->table('legacy_import_runs')->where('id', $runId)->update(['status' => 'interrupted', 'updated_at' => now()]);
                 } catch (\Throwable) {
                     // Never log a driver exception, SQL bindings or a model payload.
@@ -160,6 +173,24 @@ final class Importer
     private function lockName(): string
     {
         return 'legacy-import:'.substr(hash('sha256', $this->target->getDatabaseName()), 0, 48);
+    }
+
+    private function assertExecution(Source $source, bool $locked): void
+    {
+        if ($source instanceof DatabaseSource) {
+            $source->assertLive();
+        }
+        if ($locked) {
+            $this->assertWriterLock();
+        }
+    }
+
+    private function assertWriterLock(): void
+    {
+        $lock = $this->target->selectOne('SELECT IS_USED_LOCK(?) AS owner, CONNECTION_ID() AS current_session', [$this->lockName()]);
+        if ($lock->owner === null || (string) $lock->owner !== (string) $lock->current_session) {
+            throw new ImportFailure('writer_lock_session_lost');
+        }
     }
 
     private function sourceBoundary(Source $source): void
@@ -330,6 +361,9 @@ final class Importer
         $this->validateKeys($rows, $targets, $manifest);
         $this->validateTotals($rows);
         $this->validateTarget($rows, $targets, $manifest);
+        if ($source instanceof DatabaseSource) {
+            $source->assertLive();
+        }
 
         return ['source' => $rows, 'target' => $targets, 'exceptions' => $exceptions, 'inventory_digest' => $inventory, 'policy_digest' => $policy];
     }
