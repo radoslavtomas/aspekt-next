@@ -26,7 +26,16 @@ class ImporterAdversarialTest extends TestCase
         User::factory()->create(['email' => 'fixture@example.invalid']);
         DB::table('cache')->insert(['key' => 'synthetic-import-sentinel', 'value' => 'unchanged', 'expiration' => 2147483647]);
         $before = $this->snapshot();
+        $unexpectedSql = [];
+        $observing = true;
+        DB::listen(static function ($query) use (&$unexpectedSql, &$observing): void {
+            if ($observing && ! preg_match('/^\s*(SELECT|SHOW|PRAGMA)\b/i', $query->sql)) {
+                $unexpectedSql[] = $query->sql;
+            }
+        });
         $report = $this->importer($fixture)->inspect($fixture, $this->manifest($fixture));
+        $observing = false;
+        $this->assertSame([], $unexpectedSql, 'Dry-run must issue no write SQL, even writes rolled back before the final snapshot.');
         $this->assertSame($before, $this->snapshot(), 'Inspection must not write any domain, control, auth or infrastructure table.');
         foreach (Registry::tables() as $table) {
             $this->assertGreaterThanOrEqual(1, $report['canonical'][$table], $table);
@@ -112,6 +121,42 @@ class ImporterAdversarialTest extends TestCase
         DB::table('books')->insert(['id' => 777, 'title' => 'Unowned synthetic target']);
         $before = $this->snapshot();
         $this->blocked(fn () => $this->importer($fixture)->run($fixture, $this->manifest($fixture)), 'unexpected_target_domain_rows');
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    /** @return iterable<string, array{string, mixed}> */
+    public static function missingApprovals(): iterable
+    {
+        yield 'snapshot' => ['snapshot_approval_ref', ''];
+        yield 'operator' => ['approval_ref', ''];
+        yield 'content' => ['transformer_approval_ref', ''];
+        yield 'slug' => ['slug_approval_ref', ''];
+        yield 'unknown timezone' => ['timezone', ''];
+        yield 'unsupported conversion' => ['export_timezone', 'Europe/Bratislava'];
+    }
+
+    #[DataProvider('missingApprovals')]
+    public function test_apply_does_not_invent_missing_source_approval_or_timezone(string $field, mixed $value): void
+    {
+        $fixture = new LegacyFixture;
+        $data = $this->manifestData($fixture);
+        $data[$field] = $value;
+        $before = $this->snapshot();
+        try {
+            $this->importer($fixture)->run($fixture, new Manifest($data));
+            $this->fail('Missing source/timezone approval was invented.');
+        } catch (ImportFailure $failure) {
+            $this->assertNull($failure->getPrevious());
+            $this->assertSame($before, $this->snapshot());
+        }
+    }
+
+    public function test_approved_synthetic_adapter_still_rejects_unsafe_html_before_writes(): void
+    {
+        $fixture = new LegacyFixture;
+        $fixture->data['books'][5]['body'] = '<script>syntheticPrivateSentinel()</script>';
+        $before = $this->snapshot();
+        $this->blocked(fn () => $this->importer($fixture)->run($fixture, $this->manifest($fixture)), 'synthetic_html_rejected');
         $this->assertSame($before, $this->snapshot());
     }
 
