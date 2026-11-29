@@ -73,8 +73,10 @@ final class Importer
                     'snapshot_digest' => $manifest->data['snapshot_digest'],
                     'policy_digest' => $plan['policy_digest'],
                     'inventory_digest' => $plan['inventory_digest'],
+                    'committed_digest' => $this->digest(['checkpoints' => [], 'maps' => [], 'exceptions' => []]),
                     'policy_version' => Registry::VERSION,
                     'schema_version' => Registry::SCHEMA,
+                    'session_timezone' => '+00:00',
                     'approval_ref' => $manifest->data['approval_ref'],
                     'status' => 'running', 'stage' => 'dml',
                     'checkpoints' => '{}', 'counts' => '{}',
@@ -86,10 +88,12 @@ final class Importer
                 if (in_array($table, ['orders', 'order_items', 'order_comments'], true)) {
                     continue;
                 }
-                foreach ($plan['source'][$table] as $id => $row) {
-                    $this->target->transaction(function () use ($plan, $manifest, $runId, $table, $id): void {
-                        $this->persist($plan, $manifest, $runId, $table, $id);
-                        $this->checkpoint($runId, $table, $id);
+                foreach (array_chunk(array_keys($plan['source'][$table]), 100) as $ids) {
+                    $this->target->transaction(function () use ($plan, $manifest, $runId, $table, $ids): void {
+                        foreach ($ids as $id) {
+                            $this->persist($plan, $manifest, $runId, $table, $id);
+                        }
+                        $this->checkpoint($runId, $table, $ids[array_key_last($ids)]);
                     });
                 }
             }
@@ -175,6 +179,9 @@ final class Importer
     private function prepare(Source $source, Manifest $manifest): array
     {
         $this->sourceBoundary($source);
+        if ($source instanceof DatabaseSource) {
+            $source->verifyTimezone($manifest);
+        }
         $m = $manifest->data;
         if ($this->content->version() === 'unapproved' || $this->content->version() !== $m['transformer_version']) {
             throw new ImportFailure('rich_content_adapter_unapproved');
@@ -205,8 +212,22 @@ final class Importer
         $policy = $this->digest($manifest->policy());
         foreach ($this->target->table('legacy_import_runs')->get() as $run) {
             if ($run->source_namespace !== $m['namespace'] || $run->policy_digest !== $policy || $run->inventory_digest !== $inventory
-                || $run->snapshot_digest !== $m['snapshot_digest'] || $run->schema_version !== Registry::SCHEMA) {
+                || $run->snapshot_digest !== $m['snapshot_digest'] || $run->schema_version !== Registry::SCHEMA
+                || $run->policy_version !== Registry::VERSION || $run->approval_ref !== $m['approval_ref']
+                || $run->session_timezone !== '+00:00') {
                 throw new ImportFailure('source_or_policy_drift');
+            }
+            $checkpoints = json_decode($run->checkpoints, true, 512, JSON_THROW_ON_ERROR);
+            if ($run->committed_digest !== $this->controlDigest((int) $run->id, $checkpoints)) {
+                throw new ImportFailure('committed_control_ledger_drift');
+            }
+            if ($run->status === 'completed') {
+                foreach (Registry::tables() as $table) {
+                    $count = $this->target->table('legacy_import_maps')->where('last_run_id', $run->id)->where('source_table', $table)->count();
+                    if ($count !== count($rows[$table])) {
+                        throw new ImportFailure('completed_source_coverage_missing');
+                    }
+                }
             }
         }
         if (array_diff(array_keys($rows['navigations']), array_keys($m['navigation_keys'])) || array_diff(array_keys($m['navigation_keys']), array_keys($rows['navigations']))) {
@@ -402,6 +423,12 @@ final class Importer
                 if ($targets[$table][$id] !== null || $map->target_table !== null || $map->target_key !== null) {
                     throw new ImportFailure('disposition_drift');
                 }
+                $exception = $this->target->table('legacy_import_exceptions')->where('run_id', $map->last_run_id)->where('source_table', $table)->where('source_key', (string) $id)->first();
+                $approval = $manifest->data['exceptions'][$table][$id] ?? null;
+                if (! $exception || ! $approval || $exception->disposition !== 'quarantine'
+                    || $exception->reason !== 'missing_pivot_endpoint' || $exception->approval_ref !== $approval['approval_ref']) {
+                    throw new ImportFailure('exception_ledger_drift');
+                }
 
                 continue;
             }
@@ -466,8 +493,32 @@ final class Importer
         $checkpoints[$stage] = $id;
         $counts = $this->target->table('legacy_import_maps')->where('last_run_id', $runId)->count();
         $this->target->table('legacy_import_runs')->where('id', $runId)->update([
-            'checkpoints' => Canonical::encode($checkpoints), 'counts' => Canonical::encode(['mapped' => $counts]), 'updated_at' => now(),
+            'checkpoints' => Canonical::encode($checkpoints), 'counts' => Canonical::encode(['mapped' => $counts]),
+            'committed_digest' => $this->controlDigest($runId, $checkpoints), 'updated_at' => now(),
         ]);
+    }
+
+    /** @param array<string, mixed> $checkpoints */
+    private function controlDigest(int $runId, array $checkpoints): string
+    {
+        $maps = [];
+        foreach ($this->target->table('legacy_import_maps')->where('last_run_id', $runId)->orderBy('source_table')->orderBy('source_key')->get() as $map) {
+            $data = (array) $map;
+            foreach (['id', 'target_key', 'last_run_id'] as $key) {
+                $data[$key] = $data[$key] === null ? null : Canonical::integer($data[$key]);
+            }
+            $maps[] = $data;
+        }
+        $exceptions = [];
+        foreach ($this->target->table('legacy_import_exceptions')->where('run_id', $runId)->orderBy('source_table')->orderBy('source_key')->get() as $exception) {
+            $data = (array) $exception;
+            foreach (['id', 'run_id'] as $key) {
+                $data[$key] = Canonical::integer($data[$key]);
+            }
+            $exceptions[] = $data;
+        }
+
+        return $this->digest(['checkpoints' => $checkpoints, 'maps' => $maps, 'exceptions' => $exceptions]);
     }
 
     private function inject(string $stage, string $table, int $id): void

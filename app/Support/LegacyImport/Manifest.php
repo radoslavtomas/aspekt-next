@@ -31,6 +31,9 @@ final readonly class Manifest
         if ($data['timezone'] !== $data['export_timezone']) {
             throw new ImportFailure('timezone_conversion_adapter_required');
         }
+        if ($data['timezone'] !== 'UTC') {
+            throw new ImportFailure('timezone_conversion_adapter_required');
+        }
         foreach (['book_dates', 'navigation_keys', 'page_keys', 'authors', 'approved_author_ids', 'slug_resolutions', 'exceptions', 'high_water', 'settings_keys', 'pii_policy'] as $key) {
             if (! is_array($data[$key])) {
                 throw new ImportFailure('manifest_object');

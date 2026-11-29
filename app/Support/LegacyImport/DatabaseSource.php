@@ -29,6 +29,8 @@ final class DatabaseSource implements Source
             $guard->configurations($sourceName, $this->source->getConfig(), $targetName, $this->target->getConfig(), $approval);
             $guard->effective($this->source, $approval['source'], true);
             $guard->effective($this->target, $approval['target'], false);
+            $this->source->statement("SET SESSION time_zone = '+00:00'");
+            $this->target->statement("SET SESSION time_zone = '+00:00'");
             // Enforce a consistent read-only snapshot as well as SELECT-only source grants.
             $this->source->statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             $this->source->statement('SET SESSION TRANSACTION READ ONLY');
@@ -38,6 +40,18 @@ final class DatabaseSource implements Source
             throw $failure;
         } catch (\Throwable) {
             throw new ImportFailure('source_connection_failed');
+        }
+    }
+
+    public function verifyTimezone(Manifest $manifest): void
+    {
+        if ($manifest->data['timezone'] !== 'UTC' || $manifest->data['export_timezone'] !== 'UTC') {
+            throw new ImportFailure('timezone_conversion_adapter_required');
+        }
+        foreach ([$this->source, $this->target] as $connection) {
+            if ($connection->selectOne('SELECT @@session.time_zone AS zone')->zone !== '+00:00') {
+                throw new ImportFailure('sql_session_timezone_drift');
+            }
         }
     }
 

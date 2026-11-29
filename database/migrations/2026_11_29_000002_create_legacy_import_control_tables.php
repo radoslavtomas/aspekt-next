@@ -15,8 +15,10 @@ return new class extends Migration
             $t->char('snapshot_digest', 64);
             $t->char('policy_digest', 64);
             $t->char('inventory_digest', 64);
+            $t->char('committed_digest', 64);
             $t->string('policy_version', 80);
             $t->string('schema_version', 80);
+            $t->string('session_timezone', 10);
             $t->string('approval_ref', 100);
             $t->string('status', 30);
             $t->string('stage', 50);

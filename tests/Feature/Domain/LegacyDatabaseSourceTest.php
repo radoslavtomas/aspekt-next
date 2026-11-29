@@ -4,6 +4,7 @@ namespace Tests\Feature\Domain;
 
 use App\Support\LegacyImport\DatabaseSource;
 use App\Support\LegacyImport\Importer;
+use App\Support\LegacyImport\ImportFailure;
 use App\Support\LegacyImport\Manifest;
 use App\Support\LegacyImport\RichContentTransformer;
 use Illuminate\Database\QueryException;
@@ -22,6 +23,36 @@ class LegacyDatabaseSourceTest extends TestCase
         parent::setUp();
         if (config('database.default') === 'sqlite' || ! getenv('TEST_LEGACY_DB_WRITER_PASSWORD')) {
             $this->markTestSkipped('SQL source adapter requires the separate guarded disposable-engine source fixture.');
+        }
+    }
+
+    public function test_sql_session_timezones_are_pinned_before_timestamp_reads_and_datetime_derivation(): void
+    {
+        $fixture = new LegacyFixture;
+        $fixture->data['books'][5]['created_at'] = '2020-01-02 00:30:45';
+        $database = new LegacyDatabaseFixture($fixture);
+        try {
+            DB::connection('legacy_source')->statement("SET SESSION time_zone = '+09:00'");
+            DB::connection('legacy_target')->statement("SET SESSION time_zone = '-07:00'");
+            $source = new DatabaseSource('legacy_source', 'legacy_target', $database->approval);
+            $manifest = new Manifest($database->manifestData());
+            $source->verifyTimezone($manifest);
+            $row = iterator_to_array($source->rows('books'))[0];
+            $this->assertSame('2020-01-02 00:30:45', $row['created_at']);
+            $this->assertSame('+00:00', DB::connection('legacy_target')->selectOne('SELECT @@session.time_zone AS zone')->zone);
+            $importer = new Importer(DB::connection('legacy_target'), LegacyFixture::KEY, $fixture);
+            $this->assertSame(1, $importer->inspect($source, $manifest)['canonical']['books']);
+            DB::connection('legacy_target')->statement("SET SESSION time_zone = '-07:00'");
+            try {
+                $importer->inspect($source, $manifest);
+                $this->fail('Changed SQL session timezone accepted.');
+            } catch (ImportFailure $failure) {
+                $this->assertStringContainsString('sql_session_timezone_drift', $failure->getMessage());
+                $this->assertSame(0, DB::table('legacy_import_runs')->count());
+            }
+            $source->close();
+        } finally {
+            $database->close();
         }
     }
 
