@@ -27,6 +27,31 @@ class CommittedEvidenceTest extends TestCase
         $this->assertSame(0, DB::table('order_comments')->count(), 'Tampered history must not be silently recreated.');
     }
 
+    public function test_interrupted_resume_cannot_silently_recreate_committed_history_after_map_loss(): void
+    {
+        $fixture = new LegacyFixture;
+        $manifest = $fixture->manifest();
+        $failure = static function (string $stage): void {
+            if ($stage === 'before_sequences') {
+                throw new \RuntimeException('Synthetic interruption after all DML committed');
+            }
+        };
+        try {
+            (new Importer(DB::connection(), LegacyFixture::KEY, $fixture, $failure))->run($fixture, $manifest);
+            $this->fail('Expected interruption did not occur.');
+        } catch (ImportFailure $exception) {
+            $this->assertSame('Legacy import blocked: execution_failed', $exception->getMessage());
+        }
+        $run = DB::table('legacy_import_runs')->first();
+        $this->assertSame('interrupted', $run->status);
+        $this->assertSame(31, json_decode($run->checkpoints, true, flags: JSON_THROW_ON_ERROR)['orders']);
+        DB::table('order_comments')->where('id', 61)->delete();
+        DB::table('legacy_import_maps')->where('source_table', 'order_comments')->where('source_key', '61')->delete();
+        $importer = new Importer(DB::connection(), LegacyFixture::KEY, $fixture);
+        $this->mustRejectTampering(fn () => $importer->run($fixture, $manifest, $run->id));
+        $this->assertSame(0, DB::table('order_comments')->count(), 'Committed aggregate cannot be silently repaired from source on resume.');
+    }
+
     /** @return iterable<string, array{string}> */
     public static function quarantineTampering(): iterable
     {
