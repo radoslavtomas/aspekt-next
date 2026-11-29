@@ -18,7 +18,7 @@ final class ConnectionGuard
             throw new ImportFailure('explicit_uncached_connections_required');
         }
         foreach (['source' => $source, 'target' => $target] as $role => $configuration) {
-            foreach (['url', 'read', 'write', 'unix_socket', 'options'] as $key) {
+            foreach (['url', 'read', 'write', 'direct', 'unix_socket', 'options'] as $key) {
                 if (! empty($configuration[$key])) {
                     throw new ImportFailure('ambiguous_connection_config');
                 }
@@ -27,7 +27,7 @@ final class ConnectionGuard
                 throw new ImportFailure('conflicting_session_timezone');
             }
             if (! in_array($configuration['driver'] ?? null, ['mysql', 'mariadb'], true)
-                || ! is_string($configuration['host'] ?? null) || filter_var($configuration['host'], FILTER_VALIDATE_IP) === false
+                || ! is_string($configuration['host'] ?? null) || ! in_array($configuration['host'], ['127.0.0.1', '::1'], true)
                 || ! preg_match('/^[0-9]{1,5}$/D', (string) ($configuration['port'] ?? ''))
                 || (int) $configuration['port'] < 1 || (int) $configuration['port'] > 65535
                 || ! is_string($configuration['database'] ?? null) || ! preg_match('/^[A-Za-z][A-Za-z0-9_]{1,63}$/D', $configuration['database'])
@@ -88,6 +88,11 @@ final class ConnectionGuard
             if ($connection->selectOne("SELECT COUNT(*) AS total FROM information_schema.{$table} WHERE GRANTEE = ?", [$grantee])->total > 0) {
                 throw new ImportFailure('unapproved_object_privileges');
             }
+        }
+        // Routine-scoped EXECUTE/ALTER ROUTINE is absent from the scopes above. Visibility
+        // implies an unapproved capability; never read definitions, definers or auth tables.
+        if ($connection->selectOne('SELECT ROUTINE_SCHEMA, ROUTINE_NAME FROM information_schema.ROUTINES LIMIT 1') !== null) {
+            throw new ImportFailure('unapproved_visible_routine');
         }
         $allowed = $source ? ['SELECT'] : ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'ALTER', 'REFERENCES', 'INDEX', 'CREATE', 'DROP'];
         $seen = [];

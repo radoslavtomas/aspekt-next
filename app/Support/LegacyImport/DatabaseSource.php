@@ -11,6 +11,10 @@ final class DatabaseSource implements Source
 
     private readonly Connection $target;
 
+    private readonly SessionFence $sourceSession;
+
+    private readonly SessionFence $targetSession;
+
     private bool $open = false;
 
     /** @param array<string, mixed> $approval */
@@ -27,10 +31,14 @@ final class DatabaseSource implements Source
             $this->source = DB::connection($sourceName);
             $this->target = DB::connection($targetName);
             $guard->configurations($sourceName, $this->source->getConfig(), $targetName, $this->target->getConfig(), $approval);
+            $this->sourceSession = new SessionFence($this->source);
+            $this->targetSession = new SessionFence($this->target);
             $guard->effective($this->source, $approval['source'], true);
             $guard->effective($this->target, $approval['target'], false);
             $this->source->statement("SET SESSION time_zone = '+00:00'");
             $this->target->statement("SET SESSION time_zone = '+00:00'");
+            $this->sourceSession->assertLive();
+            $this->targetSession->assertLive();
             // Enforce a consistent read-only snapshot as well as SELECT-only source grants.
             $this->source->statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             $this->source->statement('SET SESSION TRANSACTION READ ONLY');
@@ -48,10 +56,15 @@ final class DatabaseSource implements Source
         if ($manifest->data['timezone'] !== 'UTC' || $manifest->data['export_timezone'] !== 'UTC') {
             throw new ImportFailure('timezone_conversion_adapter_required');
         }
-        foreach ([$this->source, $this->target] as $connection) {
-            if ($connection->selectOne('SELECT @@session.time_zone AS zone')->zone !== '+00:00') {
-                throw new ImportFailure('sql_session_timezone_drift');
-            }
+        $this->assertLive();
+    }
+
+    public function assertLive(): void
+    {
+        $this->sourceSession->assertLive();
+        $this->targetSession->assertLive();
+        if (! $this->open || $this->source->transactionLevel() !== 1 || ! $this->source->getPdo()->inTransaction()) {
+            throw new ImportFailure('source_snapshot_session_lost');
         }
     }
 
@@ -60,6 +73,8 @@ final class DatabaseSource implements Source
         if (! $this->open || $target !== $this->target) {
             throw new ImportFailure('unapproved_target_connection');
         }
+        $this->sourceSession->assertCurrent();
+        $this->targetSession->assertCurrent();
     }
 
     public function rows(string $table): iterable
