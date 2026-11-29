@@ -55,6 +55,9 @@ final class Canonical
                 self::date($value, 'H:i:s');
             }
             $result[$column] = $value;
+            if ($column === 'language' && ! in_array($value, ['', 'sk', 'en'], true)) {
+                throw new ImportFailure('unsupported_content_locale');
+            }
         }
         if (! isset($result['id'])) {
             throw new ImportFailure('missing_source_identity');

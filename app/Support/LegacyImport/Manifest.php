@@ -58,9 +58,17 @@ final readonly class Manifest
                 throw new ImportFailure('duplicate_machine_key');
             }
         }
+        if (! array_is_list($data['approved_author_ids'])) {
+            throw new ImportFailure('author_approval');
+        }
+        foreach ($data['approved_author_ids'] as $targetId) {
+            if (! is_int($targetId) || $targetId < 1) {
+                throw new ImportFailure('author_approval');
+            }
+        }
         foreach ($data['authors'] as $sourceId => $targetId) {
             Canonical::integer($sourceId);
-            if (Canonical::integer($targetId) < 1 || ! in_array($targetId, $data['approved_author_ids'], true)) {
+            if (! is_int($targetId) || $targetId < 1 || ! in_array($targetId, $data['approved_author_ids'], true)) {
                 throw new ImportFailure('author_approval');
             }
         }
