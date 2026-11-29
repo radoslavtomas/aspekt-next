@@ -91,6 +91,27 @@ final class Registry
         };
     }
 
+    /** @return list<string> */
+    public static function nullableColumns(string $table): array
+    {
+        return ['created_at', 'updated_at', ...match ($table) {
+            'pages' => ['name_en', 'body_en', 'page_key'],
+            'books' => ['user_id', 'legacy_user_id', 'slug', 'subtitle', 'authors', 'editors', 'translation', 'cover', 'teaser', 'body', 'sample', 'links', 'eshop_links', 'aspekt_price', 'common_price', 'pages', 'isbn', 'home_page', 'published_at'],
+            'blogs' => ['user_id', 'legacy_user_id', 'slug', 'subtitle', 'authors', 'authors_cite', 'feature_img', 'teaser', 'links', 'home_page', 'publish_at'],
+            'events' => ['user_id', 'legacy_user_id', 'slug', 'subtitle', 'feature_img', 'date_start', 'date_end', 'time_start', 'time_end', 'place', 'teaser', 'links', 'home_page'],
+            'people' => ['user_id', 'legacy_user_id', 'slug', 'links', 'avatar'],
+            'categories' => ['page_id'],
+            'orders' => ['postage', 'delivery_phone', 'delivery_company', 'delivery_street2', 'billing_first_name', 'billing_last_name', 'billing_phone', 'billing_company', 'billing_street1', 'billing_street2', 'billing_city', 'billing_postal_code', 'payment_method', 'host'],
+            'order_items' => ['book_id', 'legacy_book_id'],
+            default => [],
+        }];
+    }
+
+    public static function isLongText(string $column): bool
+    {
+        return in_array($column, ['teaser', 'body', 'body_sk', 'body_en', 'sample', 'links', 'value', 'sk', 'en', 'comment'], true);
+    }
+
     public static function isPivot(string $table): bool
     {
         return str_starts_with($table, 'book_') || str_starts_with($table, 'blog_');

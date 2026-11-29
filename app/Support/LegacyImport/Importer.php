@@ -144,7 +144,11 @@ final class Importer
             throw new ImportFailure('execution_failed');
         } finally {
             if ($locked) {
-                $this->target->selectOne('SELECT RELEASE_LOCK(?) AS released', [$this->lockName()]);
+                try {
+                    $this->target->selectOne('SELECT RELEASE_LOCK(?) AS released', [$this->lockName()]);
+                } catch (\Throwable) {
+                    // A lost connection releases its server lock; never expose driver details.
+                }
             }
         }
     }
@@ -191,7 +195,7 @@ final class Importer
                 throw new ImportFailure('high_water_below_retained_id');
             }
         }
-        if ($source instanceof DatabaseSource && $source->highWater() !== array_map(Canonical::integer(...), $m['high_water'])) {
+        if ($source instanceof DatabaseSource && $this->digest($source->highWater()) !== $this->digest(array_map(Canonical::integer(...), $m['high_water']))) {
             throw new ImportFailure('source_high_water_changed');
         }
         $inventory = $this->digest($rows);
@@ -259,6 +263,9 @@ final class Importer
                     throw new ImportFailure('setting_classification_required');
                 }
                 if ($table === 'order_items') {
+                    if ($row['book_id'] === null) {
+                        throw new ImportFailure('historical_book_provenance_required');
+                    }
                     $row['legacy_book_id'] = $row['book_id'];
                     $row['book_id'] = isset($rows['books'][$row['book_id']]) ? $row['book_id'] : null;
                 }

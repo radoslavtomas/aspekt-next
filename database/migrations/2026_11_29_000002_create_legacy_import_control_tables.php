@@ -36,7 +36,7 @@ return new class extends Migration
             $t->string('disposition', 30);
             $t->foreignId('last_run_id')->constrained('legacy_import_runs')->restrictOnDelete();
             $t->unique(['source_namespace', 'source_table', 'source_key'], 'legacy_import_source_identity');
-            $t->unique(['target_table', 'target_key'], 'legacy_import_target_identity');
+            $t->index(['target_table', 'target_key'], 'legacy_import_target_identity');
         });
         Schema::create('legacy_import_exceptions', function (Blueprint $t): void {
             $t->id();
