@@ -35,6 +35,8 @@ final class DatabaseSource implements Source
             $this->targetSession = new SessionFence($this->target);
             $guard->effective($this->source, $approval['source'], true);
             $guard->effective($this->target, $approval['target'], false);
+            $guard->transactionalTables($this->source, Registry::tables());
+            $guard->transactionalTables($this->target, [...Registry::tables(), 'legacy_import_runs', 'legacy_import_maps', 'legacy_import_exceptions']);
             $this->source->statement("SET SESSION time_zone = '+00:00'");
             $this->target->statement("SET SESSION time_zone = '+00:00'");
             $this->sourceSession->assertLive();

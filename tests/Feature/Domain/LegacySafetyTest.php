@@ -217,7 +217,7 @@ class LegacySafetyTest extends TestCase
                 $this->assertStringContainsString('unsafe_connection_identity', $failure->getMessage());
             }
         }
-        foreach ([['url' => 'synthetic-secret-sentinel'], ['driver' => 'sqlite'], ['username' => 'root'], ['host' => 'localhost'], ['host' => '192.0.2.20'], ['read' => ['host' => '127.0.0.2']], ['direct' => ['host' => '127.0.0.2']], ['database' => 'target_fixture'], ['timezone' => '+01:00']] as $unsafe) {
+        foreach ([['url' => 'synthetic-secret-sentinel'], ['driver' => 'sqlite'], ['username' => 'root'], ['host' => 'localhost'], ['host' => '192.0.2.20'], ['read' => ['host' => '127.0.0.2']], ['direct' => ['host' => '127.0.0.2']], ['database' => 'target_fixture'], ['timezone' => '+01:00'], ['modes' => ['NO_ENGINE_SUBSTITUTION']], ['engine' => 'MyISAM']] as $unsafe) {
             try {
                 $guard->configurations('source_fixture', array_replace($safe, $unsafe), 'target_fixture', $target, $approval);
                 $this->fail('Unsafe connection accepted.');
