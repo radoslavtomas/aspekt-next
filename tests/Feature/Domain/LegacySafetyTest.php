@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Domain;
 
+use App\Models\User;
 use App\Support\LegacyImport\Canonical;
 use App\Support\LegacyImport\ConnectionGuard;
 use App\Support\LegacyImport\Importer;
@@ -10,6 +11,7 @@ use App\Support\LegacyImport\Manifest;
 use App\Support\LegacyImport\UnapprovedRichContent;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\LegacyFixture;
 use Tests\TestCase;
@@ -17,6 +19,27 @@ use Tests\TestCase;
 class LegacySafetyTest extends TestCase
 {
     use DatabaseMigrations;
+
+    public function test_verified_author_mapping_preserves_every_synthetic_auth_field_and_emits_no_model_events(): void
+    {
+        $user = User::factory()->create();
+        $before = (array) DB::table('users')->where('id', $user->id)->first();
+        $source = new LegacyFixture;
+        $data = $source->manifestData();
+        $data['authors'] = [-7 => $user->id];
+        $data['approved_author_ids'] = [$user->id];
+        Event::listen('eloquent.*', static function (): never {
+            throw new \RuntimeException('Importer must not invoke model/business hooks.');
+        });
+        $importer = new Importer(DB::connection(), LegacyFixture::KEY, $source);
+        $manifest = new Manifest($data);
+        $id = $importer->run($source, $manifest);
+        $this->assertSame($id, $importer->run($source, $manifest));
+        $this->assertSame($before, (array) DB::table('users')->where('id', $user->id)->first());
+        $this->assertSame($user->id, DB::table('books')->value('user_id'));
+        $this->assertSame(-7, DB::table('books')->value('legacy_user_id'));
+        $this->assertSame(0, DB::table('jobs')->count());
+    }
 
     public function test_default_cli_is_disabled_without_connecting_to_any_source(): void
     {
