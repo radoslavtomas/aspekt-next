@@ -111,6 +111,36 @@ class LegacyImporterTest extends TestCase
         $importer->run($source, $source->manifest());
     }
 
+    public function test_deleting_both_committed_leaf_and_map_is_not_a_successful_repeat(): void
+    {
+        $source = new LegacyFixture;
+        $importer = $this->importer($source);
+        $importer->run($source, $source->manifest());
+        DB::table('order_comments')->delete();
+        DB::table('legacy_import_maps')->where('source_table', 'order_comments')->delete();
+        $this->expectException(ImportFailure::class);
+        $importer->run($source, $source->manifest());
+    }
+
+    public function test_partial_run_control_deletion_is_drift_not_silent_reimport(): void
+    {
+        $source = new LegacyFixture;
+        try {
+            $this->importer($source, static function (string $stage, string $table): void {
+                if ($stage === 'after_row' && $table === 'orders') {
+                    throw new \RuntimeException('synthetic');
+                }
+            })->run($source, $source->manifest());
+        } catch (ImportFailure) {
+            // Four independent records are committed; the whole order is rolled back.
+        }
+        DB::table('books')->delete();
+        DB::table('legacy_import_maps')->where('source_table', 'books')->delete();
+        $id = DB::table('legacy_import_runs')->value('id');
+        $this->expectException(ImportFailure::class);
+        $this->importer($source)->run($source, $source->manifest(), $id);
+    }
+
     public function test_orphans_need_individual_approved_quarantine(): void
     {
         $source = new LegacyFixture;

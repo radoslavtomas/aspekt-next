@@ -23,6 +23,9 @@ final class ConnectionGuard
                     throw new ImportFailure('ambiguous_connection_config');
                 }
             }
+            if (isset($configuration['timezone']) && $configuration['timezone'] !== '+00:00') {
+                throw new ImportFailure('conflicting_session_timezone');
+            }
             if (! in_array($configuration['driver'] ?? null, ['mysql', 'mariadb'], true)
                 || ! is_string($configuration['host'] ?? null) || filter_var($configuration['host'], FILTER_VALIDATE_IP) === false
                 || ! preg_match('/^[0-9]{1,5}$/D', (string) ($configuration['port'] ?? ''))
