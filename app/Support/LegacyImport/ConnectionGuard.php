@@ -90,7 +90,8 @@ final class ConnectionGuard
             }
         }
         // Routine-scoped EXECUTE/ALTER ROUTINE is absent from the scopes above. Visibility
-        // implies an unapproved capability; never read definitions, definers or auth tables.
+        // does not prove a grant: conservatively reject this unsupported profile without
+        // reading routine definitions, definers or authentication tables.
         if ($connection->selectOne('SELECT ROUTINE_SCHEMA, ROUTINE_NAME FROM information_schema.ROUTINES LIMIT 1') !== null) {
             throw new ImportFailure('unapproved_visible_routine');
         }
