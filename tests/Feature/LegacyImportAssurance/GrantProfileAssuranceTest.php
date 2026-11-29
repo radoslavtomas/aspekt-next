@@ -115,7 +115,7 @@ class GrantProfileAssuranceTest extends TestCase
         $connection->method('selectOne')->willReturnCallback(static function (string $sql) use ($record, $version, $comment, $visibleRoutine): ?object {
             $record($sql);
             if (str_contains($sql, 'DATABASE()')) {
-                return (object) ['db' => self::DATABASE, 'principal' => self::PRINCIPAL, 'hostname' => 'synthetic', 'port' => 3306, 'server_version' => $version, 'server_comment' => $comment];
+                return (object) ['db' => self::DATABASE, 'principal' => self::PRINCIPAL, 'hostname' => 'synthetic', 'port' => 3306, 'server_version' => $version, 'server_comment' => $comment, 'sql_mode' => 'STRICT_TRANS_TABLES'];
             }
             if (str_contains($sql, 'CURRENT_ROLE()')) {
                 return (object) ['active_role' => 'NONE'];
