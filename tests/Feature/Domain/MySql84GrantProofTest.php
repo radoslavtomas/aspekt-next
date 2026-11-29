@@ -59,7 +59,7 @@ class MySql84GrantProofTest extends TestCase
         $connection->method('selectOne')->willReturnCallback(static function (string $sql) use (&$queries, $version, $comment): ?object {
             $queries[] = $sql;
             if (str_contains($sql, 'DATABASE()')) {
-                return (object) ['db' => 'fixture_source', 'principal' => 'fixture_reader@%', 'hostname' => 'fixture', 'port' => 3306, 'server_version' => $version, 'server_comment' => $comment];
+                return (object) ['db' => 'fixture_source', 'principal' => 'fixture_reader@%', 'hostname' => 'fixture', 'port' => 3306, 'server_version' => $version, 'server_comment' => $comment, 'sql_mode' => 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'];
             }
             if (str_contains($sql, 'CURRENT_ROLE()')) {
                 return (object) ['active_role' => null];

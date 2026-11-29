@@ -26,6 +26,9 @@ final class ConnectionGuard
             if (isset($configuration['timezone']) && $configuration['timezone'] !== '+00:00') {
                 throw new ImportFailure('conflicting_session_timezone');
             }
+            if (! empty($configuration['modes']) || (isset($configuration['engine']) && $configuration['engine'] !== 'InnoDB')) {
+                throw new ImportFailure('unreviewed_connection_storage_profile');
+            }
             if (! in_array($configuration['driver'] ?? null, ['mysql', 'mariadb'], true)
                 || ! is_string($configuration['host'] ?? null) || ! in_array($configuration['host'], ['127.0.0.1', '::1'], true)
                 || ! preg_match('/^[0-9]{1,5}$/D', (string) ($configuration['port'] ?? ''))
@@ -64,11 +67,12 @@ final class ConnectionGuard
     public function effective(Connection $connection, array $approval, bool $source): void
     {
         $connection->disableQueryLog();
-        $identity = $connection->selectOne('SELECT DATABASE() AS db, CURRENT_USER() AS principal, @@hostname AS hostname, @@port AS port, VERSION() AS server_version, @@version_comment AS server_comment');
+        $identity = $connection->selectOne('SELECT DATABASE() AS db, CURRENT_USER() AS principal, @@hostname AS hostname, @@port AS port, VERSION() AS server_version, @@version_comment AS server_comment, @@session.sql_mode AS sql_mode');
         if ($identity->db !== $approval['database'] || $identity->principal !== $approval['principal']
             || $identity->hostname !== $approval['server_hostname'] || (string) $identity->port !== $approval['server_port']) {
             throw new ImportFailure('effective_connection_identity_mismatch');
         }
+        self::requireStrictMode($identity->sql_mode);
         $mysql84 = MySql84GrantProof::supports($identity->server_version, $identity->server_comment);
         $maria114 = preg_match('/\A11\.4\.[0-9]+-MariaDB(?:-[A-Za-z0-9._+-]+)?\z/D', $identity->server_version) === 1;
         if (! $mysql84 && ! $maria114) {
@@ -127,6 +131,42 @@ final class ConnectionGuard
             // Visibility does not prove a grant: conservatively reject this unsupported
             // profile, never reading definitions, definers or authentication properties.
             throw new ImportFailure('unapproved_visible_routine');
+        }
+    }
+
+    public static function requireStrictMode(mixed $mode): void
+    {
+        if (! is_string($mode)) {
+            throw new ImportFailure('strict_sql_mode_required');
+        }
+        $modes = array_map(trim(...), explode(',', strtoupper($mode)));
+        if (! in_array('STRICT_TRANS_TABLES', $modes, true) && ! in_array('STRICT_ALL_TABLES', $modes, true)) {
+            throw new ImportFailure('strict_sql_mode_required');
+        }
+    }
+
+    /** @param list<string> $tables */
+    public function transactionalTables(Connection $connection, array $tables): void
+    {
+        if ($tables === [] || count(array_unique($tables)) !== count($tables)
+            || array_diff($tables, [...Registry::tables(), 'legacy_import_runs', 'legacy_import_maps', 'legacy_import_exceptions'])) {
+            throw new ImportFailure('transactional_table_allowlist');
+        }
+        $placeholders = implode(', ', array_fill(0, count($tables), '?'));
+        $metadata = $connection->select(
+            'SELECT TABLE_NAME AS table_name, TABLE_TYPE AS table_type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN ('.$placeholders.')',
+            [$connection->getDatabaseName(), ...$tables],
+        );
+        if (count($metadata) !== count($tables)) {
+            throw new ImportFailure('transactional_base_tables_required');
+        }
+        $seen = [];
+        foreach ($metadata as $row) {
+            if (! in_array($row->table_name, $tables, true) || isset($seen[$row->table_name])
+                || $row->table_type !== 'BASE TABLE' || $row->engine !== 'InnoDB') {
+                throw new ImportFailure('transactional_base_tables_required');
+            }
+            $seen[$row->table_name] = true;
         }
     }
 }
