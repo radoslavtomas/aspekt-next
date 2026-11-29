@@ -72,7 +72,7 @@ return new class extends Migration
             $t->bigInteger('aspekt_price')->nullable();
             $t->bigInteger('common_price')->nullable();
             $t->integer('pages')->nullable();
-            $t->date('published_at')->nullable();
+            $t->dateTime('published_at')->nullable();
         });
         $this->checks('books', ['aspekt_price IS NULL OR aspekt_price >= 0', 'common_price IS NULL OR common_price >= 0', 'pages IS NULL OR pages > 0']);
         Schema::create('blogs', function (Blueprint $t): void {
