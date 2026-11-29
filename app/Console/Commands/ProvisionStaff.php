@@ -25,8 +25,8 @@ class ProvisionStaff extends Command
         $name = $this->ask('Staff name');
         $email = $this->ask('Staff email');
         $role = $this->choice('Approved role', array_map(fn (StaffRole $role): string => $role->value, StaffRole::cases()));
-        $password = $this->secret('Initial password (minimum 14 characters)');
-        $confirmation = $this->secret('Confirm initial password');
+        $password = $this->secret('Initial password (minimum 14 characters)', false);
+        $confirmation = $this->secret('Confirm initial password', false);
         $data = Validator::make(compact('name', 'email', 'password', 'confirmation'), [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],

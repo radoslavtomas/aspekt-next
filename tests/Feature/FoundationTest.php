@@ -26,6 +26,7 @@ class FoundationTest extends TestCase
         $this->get('/language/de')->assertNotFound();
         $this->get('/language/en')->assertRedirect('/');
         $this->post('/language/en')->assertRedirect('/');
+        $this->withSession(['locale' => ['invalid']])->get('/')->assertInertia(fn (Assert $page) => $page->where('locale', 'sk'));
     }
 
     public function test_public_scaffold_and_diagnostics_do_not_exist(): void

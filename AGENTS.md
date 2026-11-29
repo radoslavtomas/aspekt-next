@@ -15,3 +15,22 @@ Target PHP 8.4+, Laravel 13, Filament 5 staff administration, Inertia 3 SSR, Vue
 Use tests before implementation and update this guide with actual configured commands. Tests must enforce testing environment, isolated database/storage/cache/session, faked mail/providers, no inherited production URLs/configuration, and disabled SSR network requests unless explicitly isolated.
 
 Typecheck separately from builds. Add backend feature/security/authorization tests, Vue component/SSR isolation tests, client+SSR+Filament builds, static analysis/style, and browser accessibility coverage. Never claim unrun tests passed.
+
+## Executable foundation commands
+- Runtime: PHP `^8.4`, Node `24.22.3` (`.nvmrc`); use locked `composer install`, `npm ci`. npm lifecycle scripts are disabled in `.npmrc`.
+- Read `README.md` before local environment/database creation. Installs never generate keys, migrate or seed. Never run `migrate:fresh` outside the enforced test harness.
+- `composer test` (or `vendor/bin/phpunit`) loads `tests/bootstrap.php` before Laravel and before `RefreshDatabase`. Never replace this with ad-hoc test environment variables. No cached configuration is accepted.
+- `composer lint`; `vendor/bin/pint` to format; `composer analyse` (Larastan level 6).
+- `php scripts/types.php` regenerates public TS contracts from PHP locale/shell fields; `php scripts/types.php --check` checks drift.
+- `npm run lint`; `npm run typecheck`; `npm test`; `npm run build` (separate public/admin entries plus SSR); `php artisan filament:assets`.
+- `npm run test:browser` requires built assets, published Filament assets, Chromium (`npx playwright install chromium`) and free loopback ports `8765`/`13714`. Playwright owns/cleans up both processes. Never reuse a server or remove another process to free a port. Browser PHP blocks HTTP except the exact local SSR render/health URLs; ordinary tests block all unfaked HTTP.
+- `composer audit --locked`; `npm audit`; `php scripts/check-secrets.php` (narrow tracked-file pattern check only).
+- CI is configured for isolated MySQL 8.4/MariaDB 11.4. Local SQLite success is not proof these services or CI ran.
+
+## Extension conventions and limits
+- Staff resources require explicit policies and `strictAuthorization`. No global Administrator `Gate::before` bypass. Persisted middleware rechecks active status, session authorization version and required MFA on Livewire actions.
+- All trusted staff changes go through `SaveStaff`; role/active fields are deliberately excluded from mass assignment. Never add MFA-reset convenience tooling. Provisioning is interactive operator-only (`staff:provision`) and seeds remain empty.
+- Security-sensitive identity changes increment the session version and rotate remember tokens. Do not add long-lived PHP/Octane support without proving per-request framework/Livewire state reset.
+- Shared public props use `ShellProps`; never share unrestricted models, staff identities, settings or credentials. SSR creates a fresh Vue app per render and binds only `127.0.0.1`.
+- This is a minimal foundation shell, not a rebuilt homepage. Only source-derived brand/font tokens were carried over. No content/catalog/checkout/importer or speculative business contracts; O01–O11 remain blocking where applicable.
+- Browser coverage is a Chromium smoke subset. Manual keyboard/AT/zoom/contrast, cross-browser/full-site accessibility, rendered visual parity, live email delivery, deployment and selected-engine runtime verification remain separate unrun gates.

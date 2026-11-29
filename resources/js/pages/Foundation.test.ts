@@ -22,6 +22,7 @@ describe('foundation shell', () => {
     it('has one main landmark, operative skip destination and language controls', () => {
         const wrapper = mount(Foundation, { props: props('sk') })
         expect(wrapper.findAll('main')).toHaveLength(1)
+        expect(wrapper.html()).toContain('<h1>Slovenský základ</h1>')
         expect(wrapper.get('a[href="#main"]').text()).toBe('Preskočiť na obsah')
         expect(wrapper.get('main').attributes('id')).toBe('main')
         expect(wrapper.get('a[lang="sk"]').attributes('aria-current')).toBe('true')
