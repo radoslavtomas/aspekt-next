@@ -17,7 +17,7 @@ final class LegacyDatabaseFixture
 
     private readonly Connection $writer;
 
-    public function __construct()
+    public function __construct(?LegacyFixture $fixture = null)
     {
         if (getenv('CI') !== 'true' || getenv('ASPEKT_TEST_ISOLATION') !== '1'
             || ! app()->environment('testing') || ! in_array(config('database.default'), ['mysql', 'mariadb'], true)
@@ -48,6 +48,7 @@ final class LegacyDatabaseFixture
             DB::purge($name);
         }
         $this->writer = DB::connection('legacy_fixture_writer');
+        $this->writer->statement("SET SESSION time_zone = '+00:00'");
         $identity = $this->writer->selectOne('SELECT @@hostname AS hostname, @@port AS port');
         $this->approval = [
             'source' => [
@@ -61,7 +62,7 @@ final class LegacyDatabaseFixture
                 'principal' => 'aspekt_test@%',
             ],
         ];
-        $this->fixture = new LegacyFixture;
+        $this->fixture = $fixture ?? new LegacyFixture;
         $schema = $this->writer->getSchemaBuilder();
         foreach (Registry::tables() as $table) {
             // Only this fixed synthetic source schema is ever rebuilt; never the operational source.
@@ -74,7 +75,8 @@ final class LegacyDatabaseFixture
                     match (true) {
                         Registry::isInteger($column) => $blueprint->bigInteger($column)->nullable(),
                         Registry::isBoolean($column) => $blueprint->boolean($column)->nullable(),
-                        in_array($column, ['created_at', 'updated_at', 'publish_at'], true) => $blueprint->dateTime($column)->nullable(),
+                        in_array($column, ['created_at', 'updated_at'], true) => $blueprint->timestamp($column)->nullable(),
+                        $column === 'publish_at' => $blueprint->dateTime($column)->nullable(),
                         in_array($column, ['date_start', 'date_end'], true) => $blueprint->date($column)->nullable(),
                         in_array($column, ['time_start', 'time_end'], true) => $blueprint->time($column)->nullable(),
                         default => $blueprint->longText($column)->nullable(),
