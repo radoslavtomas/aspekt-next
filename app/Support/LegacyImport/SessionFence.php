@@ -52,7 +52,7 @@ final class SessionFence
         }
         try {
             // PDO, not a reconnect-capable abstraction. Metadata only, no values or bindings.
-            $row = $this->pdo->get()->query('SELECT CONNECTION_ID() AS id, @@session.time_zone AS zone')->fetch(PDO::FETCH_ASSOC);
+            $row = $this->pdo->get()->query('SELECT CONNECTION_ID() AS id, @@session.time_zone AS zone, @@session.sql_mode AS sql_mode')->fetch(PDO::FETCH_ASSOC);
             $id = Canonical::integer($row['id'] ?? null);
             if ($this->sessionId !== null && $this->sessionId !== $id) {
                 throw new ImportFailure('connection_session_lost');
@@ -61,6 +61,7 @@ final class SessionFence
             if (($row['zone'] ?? null) !== '+00:00') {
                 throw new ImportFailure('sql_session_timezone_drift');
             }
+            ConnectionGuard::requireStrictMode($row['sql_mode'] ?? null);
         } catch (\Throwable $failure) {
             $this->failed = true;
             if ($failure instanceof ImportFailure) {
