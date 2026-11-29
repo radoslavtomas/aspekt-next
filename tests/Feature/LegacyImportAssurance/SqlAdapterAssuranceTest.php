@@ -149,7 +149,6 @@ class SqlAdapterAssuranceTest extends TestCase
             $this->blocked(fn () => $importer->inspect($source, new Manifest($database->manifestData())), 'sql_session_timezone_drift');
         } finally {
             if ($source !== null) {
-                DB::connection('legacy_target')->statement("SET SESSION time_zone = '+00:00'");
                 $source->close();
             }
             $database->close();
