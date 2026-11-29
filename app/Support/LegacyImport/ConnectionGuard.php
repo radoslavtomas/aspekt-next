@@ -64,12 +64,18 @@ final class ConnectionGuard
     public function effective(Connection $connection, array $approval, bool $source): void
     {
         $connection->disableQueryLog();
-        $identity = $connection->selectOne('SELECT DATABASE() AS db, CURRENT_USER() AS principal, @@hostname AS hostname, @@port AS port');
+        $identity = $connection->selectOne('SELECT DATABASE() AS db, CURRENT_USER() AS principal, @@hostname AS hostname, @@port AS port, VERSION() AS server_version, @@version_comment AS server_comment');
         if ($identity->db !== $approval['database'] || $identity->principal !== $approval['principal']
             || $identity->hostname !== $approval['server_hostname'] || (string) $identity->port !== $approval['server_port']) {
             throw new ImportFailure('effective_connection_identity_mismatch');
         }
-        // SHOW GRANTS can disclose MariaDB password hashes. Never query it or mysql.user.
+        $mysql84 = MySql84GrantProof::supports($identity->server_version, $identity->server_comment);
+        $maria114 = preg_match('/\A11\.4\.[0-9]+-MariaDB(?:-[A-Za-z0-9._+-]+)?\z/D', $identity->server_version) === 1;
+        if (! $mysql84 && ! $maria114) {
+            throw new ImportFailure('unsupported_server_privilege_profile');
+        }
+        // The actual server profile, never the configured Laravel driver, chooses proof.
+        // MariaDB SHOW GRANTS can disclose hashes and must NEVER be used on that branch.
         $role = $connection->selectOne('SELECT CURRENT_ROLE() AS active_role')->active_role;
         if ($role !== null && $role !== 'NONE') {
             throw new ImportFailure('unapproved_database_role');
@@ -89,12 +95,6 @@ final class ConnectionGuard
                 throw new ImportFailure('unapproved_object_privileges');
             }
         }
-        // Routine-scoped EXECUTE/ALTER ROUTINE is absent from the scopes above. Visibility
-        // does not prove a grant: conservatively reject this unsupported profile without
-        // reading routine definitions, definers or authentication tables.
-        if ($connection->selectOne('SELECT ROUTINE_SCHEMA, ROUTINE_NAME FROM information_schema.ROUTINES LIMIT 1') !== null) {
-            throw new ImportFailure('unapproved_visible_routine');
-        }
         $allowed = $source ? ['SELECT'] : ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'ALTER', 'REFERENCES', 'INDEX', 'CREATE', 'DROP'];
         $seen = [];
         $schemaPattern = str_replace('_', '\\_', $approval['database']);
@@ -107,6 +107,26 @@ final class ConnectionGuard
         }
         if (! in_array('SELECT', $seen, true)) {
             throw new ImportFailure('source_or_target_select_not_proven');
+        }
+        if ($mysql84) {
+            // Verified MySQL 8.4 SHOW GRANTS is privilege-only; nonprivilege account
+            // properties require SHOW CREATE USER, which is never queried here.
+            // No FOR clause: mandatory roles must be present and rejected by the parser.
+            // https://dev.mysql.com/doc/refman/8.4/en/show-grants.html
+            $statements = [];
+            foreach ($connection->select('SHOW GRANTS') as $row) {
+                $values = array_values((array) $row);
+                if (count($values) !== 1 || ! is_string($values[0])) {
+                    throw new ImportFailure('mysql_privilege_proof_shape');
+                }
+                $statements[] = $values[0];
+            }
+            MySql84GrantProof::verify($statements, $approval['database'], $identity->principal, $source);
+        } elseif ($connection->selectOne('SELECT ROUTINE_SCHEMA, ROUTINE_NAME FROM information_schema.ROUTINES LIMIT 1') !== null) {
+            // MariaDB lacks the reviewed credential-safe complete grant-output contract.
+            // Visibility does not prove a grant: conservatively reject this unsupported
+            // profile, never reading definitions, definers or authentication properties.
+            throw new ImportFailure('unapproved_visible_routine');
         }
     }
 }
