@@ -233,6 +233,16 @@ final class Importer
         if (array_diff(array_keys($rows['navigations']), array_keys($m['navigation_keys'])) || array_diff(array_keys($m['navigation_keys']), array_keys($rows['navigations']))) {
             throw new ImportFailure('navigation_manifest_incomplete');
         }
+        foreach (['page_keys' => 'pages', 'book_dates' => 'books'] as $policyKey => $table) {
+            if (array_diff(array_keys($m[$policyKey]), array_keys($rows[$table]))) {
+                throw new ImportFailure('unused_resolution_binding');
+            }
+        }
+        foreach ($m['slug_resolutions'] as $table => $resolutions) {
+            if (array_diff(array_keys($resolutions), array_keys($rows[$table]))) {
+                throw new ImportFailure('unused_resolution_binding');
+            }
+        }
         foreach ($m['authors'] as $targetId) {
             if (! $this->target->table('users')->where('id', $targetId)->exists()) {
                 throw new ImportFailure('approved_author_missing');
@@ -282,6 +292,9 @@ final class Importer
                 }
                 if ($table === 'settings' && ! isset($m['settings_keys'][$row['key']])) {
                     throw new ImportFailure('setting_classification_required');
+                }
+                if ($table === 'blogs' && $row['published'] && $row['publish_at'] === null) {
+                    throw new ImportFailure('published_blog_schedule_missing');
                 }
                 if ($table === 'order_items') {
                     if ($row['book_id'] === null) {
