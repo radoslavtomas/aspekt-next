@@ -23,6 +23,14 @@
 /storage/*.key
 /storage/pail
 /vendor
+/bootstrap/ssr
+/public/css/filament
+/public/js/filament
+/public/fonts/filament
+/playwright-report
+/test-results
+/storage/framework/phpstan
+/storage/framework/testing-browser-sessions
 _ide_helper.php
 Homestead.json
 Homestead.yaml
