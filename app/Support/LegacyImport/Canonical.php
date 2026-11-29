@@ -22,7 +22,7 @@ final class Canonical
                 continue;
             }
             if (Registry::isInteger($column) || Registry::isBoolean($column)) {
-                $value = self::integer($value);
+                $value = self::integer(Registry::isBoolean($column) && is_bool($value) ? (int) $value : $value);
                 if (Registry::isBoolean($column) && ! in_array($value, [0, 1], true)) {
                     throw new ImportFailure('boolean_contract');
                 }
@@ -39,9 +39,9 @@ final class Canonical
                 $value = self::json($value);
             } elseif (! is_string($value)) {
                 throw new ImportFailure('string_contract');
-            } elseif (in_array($column, ['created_at', 'updated_at', 'publish_at'], true)) {
+            } elseif (in_array($column, ['created_at', 'updated_at', 'publish_at', 'published_at'], true)) {
                 self::date($value, 'Y-m-d H:i:s');
-            } elseif (in_array($column, ['date_start', 'date_end', 'published_at'], true)) {
+            } elseif (in_array($column, ['date_start', 'date_end'], true)) {
                 self::date($value, 'Y-m-d');
             } elseif (in_array($column, ['time_start', 'time_end'], true)) {
                 self::date($value, 'H:i:s');
@@ -58,9 +58,6 @@ final class Canonical
 
     public static function integer(mixed $value): int
     {
-        if (is_bool($value)) {
-            return (int) $value;
-        }
         if (! is_int($value) && (! is_string($value) || ! preg_match('/^-?(0|[1-9][0-9]*)$/D', $value))) {
             throw new ImportFailure('integer_contract');
         }
@@ -107,6 +104,9 @@ final class Canonical
 
     private static function sort(mixed $value): mixed
     {
+        if (is_float($value)) {
+            throw new ImportFailure('unsupported_json_number');
+        }
         if (is_object($value)) {
             $properties = get_object_vars($value);
             ksort($properties);

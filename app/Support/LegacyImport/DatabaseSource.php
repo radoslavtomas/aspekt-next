@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Support\LegacyImport;
+
+use Illuminate\Database\Connection;
+use Illuminate\Support\Facades\DB;
+
+final class DatabaseSource implements Source
+{
+    private readonly Connection $source;
+
+    private readonly Connection $target;
+
+    private bool $open = false;
+
+    /** @param array<string, mixed> $approval */
+    public function __construct(string $sourceName, string $targetName, array $approval)
+    {
+        $guard = new ConnectionGuard;
+        $sourceConfig = config('database.connections.'.$sourceName);
+        $targetConfig = config('database.connections.'.$targetName);
+        if (! is_array($sourceConfig) || ! is_array($targetConfig)) {
+            throw new ImportFailure('named_connections_required');
+        }
+        $guard->configurations($sourceName, $sourceConfig, $targetName, $targetConfig, $approval);
+        try {
+            $this->source = DB::connection($sourceName);
+            $this->target = DB::connection($targetName);
+            $guard->configurations($sourceName, $this->source->getConfig(), $targetName, $this->target->getConfig(), $approval);
+            $guard->effective($this->source, $approval['source'], true);
+            $guard->effective($this->target, $approval['target'], false);
+            // Enforce a consistent read-only snapshot as well as SELECT-only source grants.
+            $this->source->statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            $this->source->statement('SET SESSION TRANSACTION READ ONLY');
+            $this->source->beginTransaction();
+            $this->open = true;
+        } catch (ImportFailure $failure) {
+            throw $failure;
+        } catch (\Throwable) {
+            throw new ImportFailure('source_connection_failed');
+        }
+    }
+
+    public function assertTarget(Connection $target): void
+    {
+        if (! $this->open || $target !== $this->target) {
+            throw new ImportFailure('unapproved_target_connection');
+        }
+    }
+
+    public function rows(string $table): iterable
+    {
+        $columns = Registry::sourceColumns($table);
+        try {
+            $actual = $this->source->getSchemaBuilder()->getColumnListing($table);
+            if (array_diff($actual, $columns) || array_diff($columns, $actual)) {
+                throw new ImportFailure('source_schema_contract');
+            }
+            foreach ($this->source->table($table)->select($columns)->orderBy('id')->cursor() as $row) {
+                yield (array) $row;
+            }
+        } catch (ImportFailure $failure) {
+            throw $failure;
+        } catch (\Throwable) {
+            throw new ImportFailure('source_read_failed');
+        }
+    }
+
+    /** @return array<string, int> */
+    public function highWater(): array
+    {
+        $result = [];
+        foreach (Registry::tables() as $table) {
+            $row = $this->source->selectOne('SELECT AUTO_INCREMENT AS next_id FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [$this->source->getDatabaseName(), $table]);
+            if (! $row || $row->next_id === null) {
+                throw new ImportFailure('source_sequence_missing');
+            }
+            $result[$table] = Canonical::integer($row->next_id);
+        }
+
+        return $result;
+    }
+
+    public function close(): void
+    {
+        if ($this->open) {
+            $this->source->rollBack();
+            $this->open = false;
+        }
+    }
+
+    public function __destruct()
+    {
+        try {
+            $this->close();
+        } catch (\Throwable) {
+            // No driver diagnostics or connection credentials leave this boundary.
+        }
+    }
+}

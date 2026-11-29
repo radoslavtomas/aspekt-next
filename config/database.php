@@ -32,6 +32,32 @@ return [
 
     'connections' => [
 
+        'legacy_source' => [
+            'driver' => env('LEGACY_SOURCE_DRIVER', 'mysql'),
+            'url' => env('LEGACY_SOURCE_URL'),
+            'host' => env('LEGACY_SOURCE_HOST'),
+            'port' => env('LEGACY_SOURCE_PORT'),
+            'database' => env('LEGACY_SOURCE_DATABASE'),
+            'username' => env('LEGACY_SOURCE_USERNAME'),
+            'password' => env('LEGACY_SOURCE_PASSWORD'),
+            'unix_socket' => '',
+            'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '', 'strict' => true,
+        ],
+
+        'legacy_target' => [
+            'driver' => env('LEGACY_TARGET_DRIVER', 'mysql'),
+            'url' => env('LEGACY_TARGET_URL'),
+            'host' => env('LEGACY_TARGET_HOST'),
+            'port' => env('LEGACY_TARGET_PORT'),
+            'database' => env('LEGACY_TARGET_DATABASE'),
+            'username' => env('LEGACY_TARGET_USERNAME'),
+            'password' => env('LEGACY_TARGET_PASSWORD'),
+            'unix_socket' => '',
+            'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '', 'strict' => true,
+        ],
+
         'sqlite' => [
             'driver' => 'sqlite',
             'url' => env('DB_URL'),
