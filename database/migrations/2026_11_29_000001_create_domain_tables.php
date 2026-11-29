@@ -157,7 +157,7 @@ return new class extends Migration
             $this->base($t);
             $t->foreignId('order_id')->constrained('orders')->restrictOnDelete();
             $t->foreignId('book_id')->nullable()->constrained('books')->nullOnDelete();
-            $t->unsignedBigInteger('legacy_book_id');
+            $t->unsignedBigInteger('legacy_book_id')->nullable();
             $t->bigInteger('price');
             $t->string('title');
             $t->integer('qty');

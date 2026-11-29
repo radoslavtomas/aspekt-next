@@ -52,9 +52,25 @@ final class DatabaseSource implements Source
     {
         $columns = Registry::sourceColumns($table);
         try {
-            $actual = $this->source->getSchemaBuilder()->getColumnListing($table);
+            $definitions = $this->source->getSchemaBuilder()->getColumns($table);
+            $actual = array_column($definitions, 'name');
             if (array_diff($actual, $columns) || array_diff($columns, $actual)) {
                 throw new ImportFailure('source_schema_contract');
+            }
+            foreach ($definitions as $definition) {
+                $column = $definition['name'];
+                $types = match (true) {
+                    Registry::isInteger($column) => ['bigint', 'int', 'integer', 'smallint', 'mediumint'],
+                    Registry::isBoolean($column) => ['tinyint', 'boolean', 'bool'],
+                    in_array($column, ['created_at', 'updated_at', 'publish_at'], true) => ['timestamp', 'datetime'],
+                    in_array($column, ['date_start', 'date_end'], true) => ['date'],
+                    in_array($column, ['time_start', 'time_end'], true) => ['time'],
+                    $column === 'eshop_links' => ['json', 'longtext'],
+                    default => ['varchar', 'char', 'text', 'mediumtext', 'longtext'],
+                };
+                if (! in_array(strtolower($definition['type_name']), $types, true)) {
+                    throw new ImportFailure('source_type_contract');
+                }
             }
             foreach ($this->source->table($table)->select($columns)->orderBy('id')->cursor() as $row) {
                 yield (array) $row;
