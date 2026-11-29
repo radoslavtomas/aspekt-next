@@ -69,25 +69,38 @@ final class ConnectionGuard
             || $identity->hostname !== $approval['server_hostname'] || (string) $identity->port !== $approval['server_port']) {
             throw new ImportFailure('effective_connection_identity_mismatch');
         }
-        foreach ($connection->select('SHOW GRANTS FOR CURRENT_USER') as $grantRow) {
-            $grant = (string) array_values((array) $grantRow)[0];
-            // Deny roles, proxies, global privileges, grant options and unreviewed privilege sets.
-            if (preg_match('/^GRANT USAGE ON \*\.\* TO /i', $grant) && ! preg_match('/WITH GRANT OPTION/i', $grant)) {
-                continue;
+        // SHOW GRANTS can disclose MariaDB password hashes. Never query it or mysql.user.
+        $role = $connection->selectOne('SELECT CURRENT_ROLE() AS active_role')->active_role;
+        if ($role !== null && $role !== 'NONE') {
+            throw new ImportFailure('unapproved_database_role');
+        }
+        $principal = explode('@', $identity->principal, 2);
+        if (count($principal) !== 2 || ! preg_match('/^[A-Za-z0-9_.:%-]+$/D', $principal[1])) {
+            throw new ImportFailure('unapproved_database_principal');
+        }
+        $grantee = "'".$principal[0]."'@'".$principal[1]."'";
+        foreach ($connection->select('SELECT PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.USER_PRIVILEGES WHERE GRANTEE = ?', [$grantee]) as $privilege) {
+            if ($privilege->PRIVILEGE_TYPE !== 'USAGE' || $privilege->IS_GRANTABLE !== 'NO') {
+                throw new ImportFailure('unapproved_global_privileges');
             }
-            $database = preg_quote($approval['database'], '/');
-            if ($source) {
-                $valid = preg_match('/^GRANT SELECT ON `'.$database.'`\.\* TO /i', $grant);
-            } else {
-                $valid = preg_match('/^GRANT ([A-Z, ]+) ON `'.$database.'`\.\* TO /i', $grant, $matches);
-                if ($valid) {
-                    $privileges = explode(', ', $matches[1]);
-                    $valid = ! array_diff($privileges, ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'ALTER', 'REFERENCES', 'INDEX', 'CREATE', 'DROP']);
-                }
+        }
+        foreach (['TABLE_PRIVILEGES', 'COLUMN_PRIVILEGES'] as $table) {
+            if ($connection->selectOne("SELECT COUNT(*) AS total FROM information_schema.{$table} WHERE GRANTEE = ?", [$grantee])->total > 0) {
+                throw new ImportFailure('unapproved_object_privileges');
             }
-            if (! $valid || preg_match('/WITH GRANT OPTION/i', $grant)) {
+        }
+        $allowed = $source ? ['SELECT'] : ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'ALTER', 'REFERENCES', 'INDEX', 'CREATE', 'DROP'];
+        $seen = [];
+        $schemaPattern = str_replace('_', '\\_', $approval['database']);
+        foreach ($connection->select('SELECT TABLE_SCHEMA, PRIVILEGE_TYPE, IS_GRANTABLE FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE = ?', [$grantee]) as $privilege) {
+            if ($privilege->TABLE_SCHEMA !== $schemaPattern || $privilege->IS_GRANTABLE !== 'NO'
+                || ! in_array($privilege->PRIVILEGE_TYPE, $allowed, true)) {
                 throw new ImportFailure('unapproved_database_privileges');
             }
+            $seen[] = $privilege->PRIVILEGE_TYPE;
+        }
+        if (! in_array('SELECT', $seen, true)) {
+            throw new ImportFailure('source_or_target_select_not_proven');
         }
     }
 }
