@@ -62,7 +62,7 @@ final readonly class Manifest
             }
         }
         $pii = $data['pii_policy'];
-        if (array_keys($pii) !== ['approval_ref', 'retain_order_snapshots', 'retain_host'] || $pii['retain_order_snapshots'] !== true || ! is_bool($pii['retain_host'])) {
+        if (count($pii) !== 3 || array_diff(array_keys($pii), ['approval_ref', 'retain_order_snapshots', 'retain_host']) || ($pii['retain_order_snapshots'] ?? null) !== true || ! is_bool($pii['retain_host'] ?? null)) {
             throw new ImportFailure('pii_retention_approval');
         }
         self::reference($pii['approval_ref']);
@@ -72,7 +72,7 @@ final readonly class Manifest
             }
             foreach ($resolutions as $id => $resolution) {
                 Canonical::integer($id);
-                if (! is_array($resolution) || array_keys($resolution) !== ['disposition', 'approval_ref'] || $resolution['disposition'] !== 'quarantine') {
+                if (! is_array($resolution) || count($resolution) !== 2 || array_diff(array_keys($resolution), ['disposition', 'approval_ref']) || ($resolution['disposition'] ?? null) !== 'quarantine') {
                     throw new ImportFailure('exception_contract');
                 }
                 self::reference($resolution['approval_ref']);

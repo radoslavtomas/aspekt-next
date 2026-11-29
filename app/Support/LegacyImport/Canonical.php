@@ -17,6 +17,9 @@ final class Canonical
         foreach ($columns as $column) {
             $value = $row[$column];
             if ($value === null) {
+                if (! in_array($column, Registry::nullableColumns($table), true)) {
+                    throw new ImportFailure('nullability_contract');
+                }
                 $result[$column] = null;
 
                 continue;
@@ -35,10 +38,15 @@ final class Canonical
                 if (in_array($column, ['qty', 'pages', 'position', 'type_id', 'product_count'], true) && ($value > 2147483647 || $value < -2147483648)) {
                     throw new ImportFailure('integer_overflow');
                 }
+                if (Registry::isInteger($column) && ! in_array($column, ['user_id', 'legacy_user_id', 'position', 'type_id'], true) && $value < 0) {
+                    throw new ImportFailure('negative_identifier');
+                }
             } elseif ($column === 'eshop_links') {
                 $value = self::json($value);
             } elseif (! is_string($value)) {
                 throw new ImportFailure('string_contract');
+            } elseif (! Registry::isLongText($column) && mb_strlen($value) > 255) {
+                throw new ImportFailure('string_length_contract');
             } elseif (in_array($column, ['created_at', 'updated_at', 'publish_at', 'published_at'], true)) {
                 self::date($value, 'Y-m-d H:i:s');
             } elseif (in_array($column, ['date_start', 'date_end'], true)) {
