@@ -16,8 +16,10 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
 /** Per-operation state only. Input is parsed with the native HTML5 DOM, never an HTML regex. */
-final class StructuralNormalizer
+final class StructuralNormalizer implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     public const ELEMENTS = ['p', 'br', 'strong', 'em', 'u', 's', 'del', 'mark', 'small', 'sub', 'sup', 'span', 'a',
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'hr', 'ul', 'ol', 'li', 'div',
         'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'colgroup', 'col', 'details', 'summary', 'img'];
@@ -36,6 +38,9 @@ final class StructuralNormalizer
 
     /** @var array<string, string> */
     private array $anchors = [];
+
+    /** @var array<string, true> */
+    private array $emittedAnchors = [];
 
     /** @var list<array{reference: string, purpose: string, identity: ?string}> */
     public array $assets = [];
@@ -102,6 +107,7 @@ final class StructuralNormalizer
         $nodes = 0;
         $cells = 0;
         $images = [];
+        $ids = [];
         while ($stack !== []) {
             [$node, $depth] = array_pop($stack);
             if (++$nodes > $this->policy->maxNodes) {
@@ -123,8 +129,8 @@ final class StructuralNormalizer
                     throw new RichContentRejected('table_limit');
                 }
                 $id = self::attribute($node, 'id');
-                if ($id !== '' && strlen($id) <= 128 && ! isset($this->anchors[$id])) {
-                    $this->anchors[$id] = preg_match('/^rc-[0-9a-f]{16}$/D', $id) ? $id : 'rc-'.substr(hash('sha256', $id), 0, 16);
+                if ($id !== '' && strlen($id) <= 128) {
+                    $ids[] = $id;
                 }
                 if ($node->localName === 'img' || ($node->localName === 'a' && $this->isAttachment($node))) {
                     $images[] = $node;
@@ -134,6 +140,29 @@ final class StructuralNormalizer
             foreach (array_reverse(iterator_to_array($node->childNodes)) as $child) {
                 $stack[] = [$child, $depth + 1];
             }
+        }
+        $reserved = [];
+        foreach ($ids as $id) {
+            if (preg_match('/^rc-[0-9a-f]{16}$/D', $id)) {
+                $reserved[$id] = true;
+            }
+        }
+        $used = [];
+        foreach ($ids as $id) {
+            if (isset($this->anchors[$id])) {
+                continue;
+            }
+            if (isset($reserved[$id])) {
+                $allocated = $id;
+            } else {
+                $allocated = 'rc-'.substr(hash('sha256', $id), 0, 16);
+                $attempt = 0;
+                while (isset($reserved[$allocated]) || isset($used[$allocated])) {
+                    $allocated = 'rc-'.substr(hash('sha256', $id.':'.++$attempt), 0, 16);
+                }
+            }
+            $this->anchors[$id] = $allocated;
+            $used[$allocated] = true;
         }
         foreach ($images as $image) {
             $identity = self::attribute($image, 'data-rc-identity');
@@ -211,10 +240,11 @@ final class StructuralNormalizer
         $attrs = [];
         if ($node->hasAttribute('id')) {
             $id = self::attribute($node, 'id');
-            if (isset($this->anchors[$id])) {
+            if (isset($this->anchors[$id]) && ! isset($this->emittedAnchors[$id])) {
                 $attrs['id'] = $this->anchors[$id];
-                // Avoid duplicate identifiers without changing first-target link semantics.
-                unset($this->anchors[$id]);
+                $this->emittedAnchors[$id] = true;
+            } elseif (isset($this->anchors[$id])) {
+                $this->issue('duplicate_anchor');
             }
         }
         $classes = StyleTokens::classes(self::attribute($node, 'class'), self::attribute($node, 'style'));
@@ -260,7 +290,7 @@ final class StructuralNormalizer
                 if ($decision->url !== null) {
                     if (str_starts_with($href, '#')) {
                         $id = substr($href, 1);
-                        $href = '#'.(preg_match('/^rc-[0-9a-f]{16}$/D', $id) ? $id : 'rc-'.substr(hash('sha256', $id), 0, 16));
+                        $href = '#'.($this->anchors[$id] ?? (preg_match('/^rc-[0-9a-f]{16}$/D', $id) ? $id : 'rc-'.substr(hash('sha256', $id), 0, 16)));
                     }
                     $attrs['href'] = $href;
                 } else {

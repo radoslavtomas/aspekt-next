@@ -3,8 +3,10 @@
 namespace App\Support\RichContent;
 
 /** Only a repeated server read-boundary normalization can construct public HTML. */
-final readonly class RenderSafeHtml
+final readonly class RenderSafeHtml implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     private function __construct(private string $html, public string $fingerprint) {}
 
     public static function fromCanonical(string $table, string $column, CanonicalHtml $canonical, ContentPolicy $policy): self
