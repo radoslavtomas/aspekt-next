@@ -10,4 +10,13 @@ describe('admin-only canonical extension', () => {
         expect(source).toContain("name: 'image'")
         expect(source).toContain("name: 'customBlock'")
     })
+
+    it('keeps the reference asymmetric direction and native table semantics', async () => {
+        const css = await readFile('resources/css/rich-content.css', 'utf8')
+        expect(css).toContain('[data-rc-layout="asymetric-left-thirds"] { grid-template-columns: minmax(0,2fr) minmax(0,1fr); }')
+        expect(css).toContain('[data-rc-layout="asymetric-right-thirds"] { grid-template-columns: minmax(0,1fr) minmax(0,2fr); }')
+        expect(css).toContain('[data-rc-layout="asymetric-left-fourths"] { grid-template-columns: minmax(0,3fr) minmax(0,1fr); }')
+        expect(css).toContain('[data-rc-layout="asymetric-right-fourths"] { grid-template-columns: minmax(0,1fr) minmax(0,3fr); }')
+        expect(css).not.toMatch(/\.rc-content table\s*\{[^}]*display:\s*block/)
+    })
 })

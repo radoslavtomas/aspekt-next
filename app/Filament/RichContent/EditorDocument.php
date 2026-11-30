@@ -47,9 +47,10 @@ final class EditorDocument
     public function project(array $document): string
     {
         $this->nodes = 0;
-        // This also bounds unused/hostile attributes before walking the tree.
+        $this->preflight($document);
+        // Encoding only happens after arrays/scalars-only bounded preflight.
         try {
-            $encoded = json_encode($document, JSON_THROW_ON_ERROR, $this->policy->maxDepth + 8);
+            $encoded = json_encode($document, JSON_THROW_ON_ERROR, $this->policy->maxDepth * 3 + 8);
         } catch (\JsonException) {
             throw new RichContentRejected('editor_document_invalid');
         }
@@ -63,6 +64,44 @@ final class EditorDocument
         return $this->node($document, 0);
     }
 
+    /** @param array<string, mixed> $document */
+    private function preflight(array $document): void
+    {
+        $stack = [[$document, 0]];
+        $items = 0;
+        $bytes = 0;
+        while ($stack !== []) {
+            [$value, $depth] = array_pop($stack);
+            if (++$items > $this->policy->maxNodes * ($this->policy->maxAttributes + 16)
+                || $depth > $this->policy->maxDepth * 3 + 8) {
+                throw new RichContentRejected('editor_document_limit');
+            }
+            if (is_array($value)) {
+                if (count($value) > $this->policy->maxNodes * ($this->policy->maxAttributes + 16) - $items - count($stack)) {
+                    throw new RichContentRejected('editor_document_limit');
+                }
+                foreach ($value as $key => $child) {
+                    $bytes += strlen((string) $key);
+                    if ($bytes > $this->policy->maxBytes) {
+                        throw new RichContentRejected('byte_limit');
+                    }
+                    $stack[] = [$child, $depth + 1];
+                }
+            } elseif (is_string($value)) {
+                $bytes += strlen($value);
+                if (! mb_check_encoding($value, 'UTF-8') || str_contains($value, "\0")) {
+                    throw new RichContentRejected('editor_document_invalid');
+                }
+            } elseif ($value !== null && ! is_int($value) && ! is_bool($value)) {
+                // No objects/resources/floats and no JsonSerializable callbacks.
+                throw new RichContentRejected('editor_document_invalid');
+            }
+            if ($bytes > $this->policy->maxBytes) {
+                throw new RichContentRejected('byte_limit');
+            }
+        }
+    }
+
     /** @param array<string, mixed> $node */
     private function node(array $node, int $depth): string
     {
@@ -72,6 +111,10 @@ final class EditorDocument
         $type = $node['type'] ?? null;
         if (! is_string($type)) {
             throw new RichContentRejected('editor_document_invalid');
+        }
+        if (in_array($type, ['rcEmbed', 'rcImage', 'rcCol', 'hardBreak', 'horizontalRule', 'text'], true)
+            && array_key_exists('content', $node) && $node['content'] !== []) {
+            throw new RichContentRejected('editor_atom_content');
         }
         if ($type === 'text') {
             if (! is_string($node['text'] ?? null)) {

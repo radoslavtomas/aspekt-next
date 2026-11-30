@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\RichContent\CanonicalRichEditor;
 use App\Filament\RichContent\EditorContent;
 use App\Filament\RichContent\VerifiedAttachmentProvider;
 use App\Support\Media\VerifiedMedia;
@@ -99,5 +100,56 @@ class RichContentEditorTest extends TestCase
         $this->assertSame('<p><strong>Edited safely</strong></p>', $component->get('saved'));
         $component->call('reopen')->call('save')->assertHasNoErrors();
         $this->assertSame('<p><strong>Edited safely</strong></p>', $component->get('saved'));
+    }
+
+    public function test_direct_upload_temporary_url_and_disk_fallbacks_are_disabled(): void
+    {
+        $field = CanonicalRichEditor::make('body')->forContent('pages', 'body_sk', new ContentPolicy);
+        $field->fileAttachments(true);
+        $this->assertFalse($field->hasFileAttachments());
+        $this->assertNull($field->getFileAttachmentProvider());
+        $this->assertNull($field->getFileAttachmentUrl('/storage/fixtures/image.png'));
+        $this->assertNull($field->getUploadedFileAttachmentTemporaryUrl('forged'));
+        $this->assertNull($field->saveUploadedFileAttachmentAndGetUrl());
+    }
+
+    public function test_atom_nodes_reject_unexpected_children_instead_of_losing_text(): void
+    {
+        foreach (['rcEmbed', 'rcImage', 'rcCol', 'hardBreak', 'horizontalRule', 'text'] as $type) {
+            try {
+                $this->boundary()->persist(['type' => 'doc', 'content' => [[
+                    'type' => $type,
+                    'text' => 'Synthetic',
+                    'attrs' => ['data-rc-embed' => 'youtube', 'data-rc-id' => 'abcdefghijk'],
+                    'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'KEEP IMPORTANT JSON TEXT']]]],
+                ]]]);
+                $this->fail('Unexpected children must be explicitly rejected: '.$type);
+            } catch (RichContentRejected $exception) {
+                $this->assertSame('editor_atom_content', $exception->reason);
+            }
+        }
+    }
+
+    public function test_projection_rejects_objects_before_json_serializable_callbacks(): void
+    {
+        $payload = new class implements \JsonSerializable
+        {
+            public bool $called = false;
+
+            public function jsonSerialize(): mixed
+            {
+                $this->called = true;
+
+                return 'rc-align-center';
+            }
+        };
+        try {
+            $this->boundary()->persist(['type' => 'doc', 'content' => [[
+                'type' => 'paragraph', 'attrs' => ['class' => $payload],
+            ]]]);
+            $this->fail('Object attributes must be rejected.');
+        } catch (RichContentRejected) {
+            $this->assertFalse($payload->called);
+        }
     }
 }
