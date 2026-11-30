@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Enums\Locale;
+use App\Filament\RichContent\EditorContent;
 use App\Support\LegacyImport\Registry;
 use App\Support\Media\MediaResolver;
 use App\Support\Media\MediaStatus;
@@ -340,6 +341,42 @@ final class RichContentAssuranceTest extends TestCase
                     $this->assertSame('unsupported_field', $exception->reason);
                 }
             }
+        }
+    }
+
+    public function test_pre_leading_newlines_preserve_native_first_parse_text_across_canonical_and_render_passes(): void
+    {
+        $source = '<pre>'.str_repeat("\n", 10).'synthetic code</pre>';
+        $expected = $this->document($source)->querySelector('pre')->textContent;
+        $this->assertSame(str_repeat("\n", 9).'synthetic code', $expected);
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        $previous = null;
+        for ($pass = 0; $pass < 4; $pass++) {
+            $result = $service->transform('pages', 'body_sk', $source, $policy);
+            $canonical = $result->canonical->toHtml();
+            $this->assertSame($expected, $this->document($canonical)->querySelector('pre')->textContent, 'Canonical pass '.$pass);
+            $this->assertSame($expected, $this->document($result->rendered->toHtml())->querySelector('pre')->textContent, 'Render pass '.$pass);
+            if ($previous !== null) {
+                $this->assertSame($previous, $canonical);
+            }
+            $previous = $source = $canonical;
+        }
+    }
+
+    public function test_editor_json_code_block_preserves_intended_leading_newlines_through_repeated_save_and_reopen(): void
+    {
+        $expected = str_repeat("\n", 9).'synthetic code';
+        $boundary = new EditorContent('pages', 'body_sk', new ContentPolicy);
+        $state = ['type' => 'doc', 'content' => [[
+            'type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => $expected]],
+        ]]];
+        for ($pass = 0; $pass < 4; $pass++) {
+            $canonical = $boundary->persist($state);
+            $this->assertSame($expected, $this->document($canonical)->querySelector('pre')->textContent, 'Editor save '.$pass);
+            $preview = $boundary->preview($state);
+            $this->assertSame($expected, $this->document($preview['html'])->querySelector('pre')->textContent, 'Editor preview '.$pass);
+            $state = $boundary->hydrate($canonical);
         }
     }
 

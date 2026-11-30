@@ -134,6 +134,7 @@ final class RichContentBrowserHarness extends RichContentEditorHarness
     private static function fixture(): string
     {
         return '<h2 id="chapter">Synthetic chapter</h2><p>Žena &amp; text <strong>retained bold</strong></p>'
+            .'<pre>'.str_repeat("\n", 10).'synthetic code</pre>'
             .'<div class="filament-tiptap-grid" type="asymetric-left-thirds"><div class="filament-tiptap-grid__column"><p>Grid one</p></div><div class="filament-tiptap-grid__column"><p>Grid two</p></div></div>'
             .'<details><summary>Synthetic disclosure</summary><div data-type="detailsContent"><p>Disclosure content</p></div></details>'
             .'<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Completed synthetic task</p></li><li data-type="taskItem" data-checked="false"><p>Pending synthetic task</p></li></ul>'
