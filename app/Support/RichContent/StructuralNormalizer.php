@@ -190,7 +190,13 @@ final class StructuralNormalizer implements \JsonSerializable
     {
         $html = '';
         foreach ($node->childNodes as $child) {
-            $html .= $this->node($child);
+            $part = $this->node($child);
+            if ($html === '' && $node instanceof Element && $node->localName === 'pre' && str_starts_with($part, "\n")) {
+                // The first source parse applies HTML5's intended initial-LF rule once.
+                // A transparent wrapper keeps subsequent sanitizer/browser parses from consuming it again.
+                $part = $this->element('span', [], $part);
+            }
+            $html .= $part;
         }
 
         return $html;
@@ -417,6 +423,9 @@ final class StructuralNormalizer implements \JsonSerializable
         if ($safe !== null && str_starts_with($safe, '#')) {
             // A browser decodes a fragment once when matching the document ID, not recursively.
             $id = rawurldecode(substr($safe, 1));
+            if (! isset($this->anchors[$id]) && ($id === '' || strtolower($id) === 'top')) {
+                return $safe;
+            }
             $safe = '#'.($this->anchors[$id] ?? (preg_match('/^rc-[0-9a-f]{16}$/D', $id) ? $id : 'rc-'.substr(hash('sha256', $id), 0, 16)));
         }
 

@@ -535,4 +535,52 @@ final class RichContentPolicyTest extends TestCase
         $this->expectExceptionMessage('contradictory_media_evidence');
         new ContentPolicy(verifiedMedia: [new VerifiedMedia('files:1', 'same.jpg', 'image', 'image/jpeg', 'jpg', '20')], missingKeys: ['same.jpg']);
     }
+
+    public function test_preformatted_text_is_stable_across_every_server_and_browser_parse_boundary(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        $cases = [
+            '<pre>synthetic code</pre>',
+            "<pre>\nsynthetic code</pre>",
+            "<pre>\n\nsynthetic code</pre>",
+            '<pre>'.str_repeat("\n", 10).'synthetic code</pre>',
+            "<pre>\r\n\r\nsynthetic code\r\n</pre>",
+            '<pre><code>'.str_repeat("\n", 10).'synthetic code</code></pre>',
+            '<pre><!-- source comment -->'.str_repeat("\n", 10).'synthetic code</pre>',
+        ];
+        foreach ($cases as $source) {
+            $original = HTMLDocument::createFromString('<!doctype html><html><body>'.$source.'</body></html>', 0, 'UTF-8');
+            $expected = $original->getElementsByTagName('pre')[0]->textContent;
+            $canonical = null;
+            $rendered = null;
+            for ($pass = 0; $pass < 4; $pass++) {
+                $result = $service->transform('books', 'body', $canonical ?? $source, $policy);
+                foreach ([$result->canonical->toHtml(), $result->rendered->toHtml()] as $html) {
+                    $reparsed = HTMLDocument::createFromString('<!doctype html><html><body>'.$html.'</body></html>', 0, 'UTF-8');
+                    $this->assertSame($expected, $reparsed->getElementsByTagName('pre')[0]->textContent, 'PRE text changed after HTML5 reparse.');
+                }
+                if ($canonical !== null) {
+                    $this->assertSame($canonical, $result->canonical->toHtml());
+                    $this->assertSame($rendered, $result->rendered->toHtml());
+                }
+                $canonical = $result->canonical->toHtml();
+                $rendered = $result->rendered->toHtml();
+            }
+        }
+    }
+
+    public function test_native_empty_and_top_fragments_remain_top_unless_an_exact_target_exists(): void
+    {
+        $service = new RichContentService;
+        foreach (['#', '#top', '#TOP', '#%74op'] as $fragment) {
+            $result = $service->transform('books', 'body', '<a href="'.$fragment.'">Top</a>', new ContentPolicy);
+            $document = HTMLDocument::createFromString('<!doctype html><html><body>'.$result->canonical->toHtml().'</body></html>', 0, 'UTF-8');
+            $this->assertSame($fragment, $document->getElementsByTagName('a')[0]->getAttribute('href'));
+            $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), new ContentPolicy)->canonical->toHtml());
+        }
+        $result = $service->transform('books', 'body', '<h2 id="top">Actual target</h2><a href="#top">Target</a>', new ContentPolicy);
+        $document = HTMLDocument::createFromString('<!doctype html><html><body>'.$result->canonical->toHtml().'</body></html>', 0, 'UTF-8');
+        $this->assertSame('#'.$document->getElementsByTagName('h2')[0]->getAttribute('id'), $document->getElementsByTagName('a')[0]->getAttribute('href'));
+    }
 }
