@@ -3,6 +3,7 @@
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Tests\Support\BrowserIsolation;
+use Tests\Support\RichContentBrowserHarness;
 
 require dirname(__DIR__).'/tests/bootstrap.php';
 
@@ -29,4 +30,5 @@ config([
     'session.driver' => 'file', 'session.files' => $sessions,
 ]);
 BrowserIsolation::configure();
+RichContentBrowserHarness::registerRoutes();
 $app->handleRequest(Request::capture());
