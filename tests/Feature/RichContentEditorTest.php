@@ -1,0 +1,103 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\RichContent\EditorContent;
+use App\Filament\RichContent\VerifiedAttachmentProvider;
+use App\Support\Media\VerifiedMedia;
+use App\Support\RichContent\ContentPolicy;
+use App\Support\RichContent\RichContentRejected;
+use App\Support\RichContent\RichContentService;
+use Livewire\Livewire;
+use Tests\Support\RichContentEditorHarness;
+use Tests\TestCase;
+
+class RichContentEditorTest extends TestCase
+{
+    private function boundary(?ContentPolicy $policy = null): EditorContent
+    {
+        return new EditorContent('pages', 'body_sk', $policy ?? new ContentPolicy);
+    }
+
+    public function test_persisted_hostile_html_is_sanitized_before_editor_hydration(): void
+    {
+        $boundary = $this->boundary();
+        $state = $boundary->hydrate('<p onclick="alert(1)">Synthetic <strong>text</strong></p><script>alert(2)</script><img src="https://outside.invalid/a.png">');
+        $json = json_encode($state, JSON_THROW_ON_ERROR);
+        $this->assertStringNotContainsString('onclick', $json);
+        $this->assertStringNotContainsString('alert', $json);
+        $this->assertStringNotContainsString('outside.invalid', $json);
+        $this->assertStringContainsString('Synthetic', $json);
+        $this->assertStringContainsString('<strong>text</strong>', $boundary->persist($state));
+    }
+
+    public function test_repeated_php_editor_round_trips_preserve_canonical_grammar(): void
+    {
+        $fixture = '<div data-rc-grid="3" data-rc-layout="responsive" data-rc-stack="md"><div data-rc-span="2"><p class="rc-align-center rc-color-a220e8">Grid <strong>one</strong></p></div><div data-rc-span="1"><p>Two</p></div></div>'
+            .'<table><caption>Title</caption><thead><tr><th scope="col">Head</th></tr></thead><tbody><tr><td colspan="2">Cell</td></tr></tbody></table>'
+            .'<details open><summary>Disclosure</summary><div data-type="detailsContent"><p>Hidden text</p></div></details>'
+            .'<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Done</p></li><li data-type="taskItem" data-checked="false"><p>Pending</p></li></ul>'
+            .'<p><span class="rc-bg-eeeeee rc-small">Formatting</span><img alt="Synthetic image" data-rc-media="fixtures/image.png" data-rc-identity="files:7"><a data-rc-media="fixtures/file.pdf" data-rc-identity="downloads:8">Attachment</a></p>'
+            .'<div data-rc-embed="youtube" data-rc-id="abcdefghijk"><a href="https://www.youtube.com/watch?v=abcdefghijk">Video on YouTube</a></div>';
+        $canonical = (new RichContentService)->transform('pages', 'body_sk', $fixture, new ContentPolicy)->canonical->toHtml();
+        $boundary = $this->boundary();
+        for ($i = 0; $i < 3; $i++) {
+            $canonical = $boundary->persist($boundary->hydrate($canonical));
+        }
+        foreach (['data-rc-grid="3"', 'data-rc-span="2"', 'data-rc-stack="md"', '<caption>Title</caption>', 'scope="col"', 'colspan="2"', '<details open', 'data-type="detailsContent"', 'data-checked="true"', 'data-checked="false"', 'rc-color-a220e8', 'rc-bg-eeeeee', 'data-rc-media="fixtures/image.png"', 'data-rc-identity="downloads:8"', 'data-rc-embed="youtube"'] as $expected) {
+            $this->assertStringContainsString($expected, $canonical);
+        }
+        $this->assertStringNotContainsString('src=', $canonical);
+        $this->assertStringNotContainsString('style=', $canonical);
+    }
+
+    public function test_untrusted_editor_json_cannot_invoke_custom_nodes_or_raw_rendering(): void
+    {
+        $state = ['type' => 'doc', 'content' => [
+            ['type' => 'paragraph', 'attrs' => ['onclick' => 'alert(1)', 'style' => 'position:fixed'], 'content' => [
+                ['type' => 'text', 'text' => '<script>alert(1)</script>', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'javascript:alert(2)']]]],
+            ]],
+            ['type' => 'renderedCustomBlock', 'html' => '<script>alert(3)</script>', 'attrs' => ['preview' => 'hostile']],
+        ]];
+        $this->expectException(RichContentRejected::class);
+        $this->boundary()->hydrate($state);
+    }
+
+    public function test_projection_is_bounded_before_tiptap_and_null_empty_remain_distinct(): void
+    {
+        $boundary = $this->boundary(new ContentPolicy(maxNodes: 5));
+        $this->assertNull($boundary->persist(null));
+        $this->assertSame('', $boundary->persist(''));
+        $this->expectException(RichContentRejected::class);
+        $boundary->hydrate(['type' => 'doc', 'content' => array_fill(0, 10, ['type' => 'paragraph'])]);
+    }
+
+    public function test_attachment_provider_requires_explicit_identity_permission_and_never_falls_back_to_paths(): void
+    {
+        $media = new VerifiedMedia('files:7', 'fixtures/image.png', 'image', 'image/png', 'png', '32');
+        $provider = new VerifiedAttachmentProvider(new ContentPolicy(verifiedMedia: [$media]), ['files:7']);
+        $this->assertSame('/storage/fixtures/image.png', $provider->getFileAttachmentUrl('files:7'));
+        foreach (['7', 'files:8', 'fixtures/image.png', '/storage/fixtures/image.png', '../image.png', ['id' => 'files:7']] as $forged) {
+            $this->assertNull($provider->getFileAttachmentUrl($forged));
+        }
+        $this->assertNull((new VerifiedAttachmentProvider(new ContentPolicy(verifiedMedia: [$media]), []))->getFileAttachmentUrl('files:7'));
+    }
+
+    public function test_actual_filament_field_sanitizes_hydration_updates_save_and_reopen(): void
+    {
+        $this->withoutVite();
+        $component = Livewire::test(RichContentEditorHarness::class, [
+            'fixture' => '<p onclick="alert(1)">Initial safe</p><script>alert(2)</script>',
+        ]);
+        $this->assertStringNotContainsString('onclick', json_encode($component->get('data'), JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('alert', json_encode($component->get('data'), JSON_THROW_ON_ERROR));
+        $component->set('data.body', ['type' => 'doc', 'content' => [
+            ['type' => 'paragraph', 'attrs' => ['onclick' => 'alert(3)'], 'content' => [
+                ['type' => 'text', 'text' => 'Edited safely', 'marks' => [['type' => 'bold']]],
+            ]],
+        ]])->call('save')->assertHasNoErrors();
+        $this->assertSame('<p><strong>Edited safely</strong></p>', $component->get('saved'));
+        $component->call('reopen')->call('save')->assertHasNoErrors();
+        $this->assertSame('<p><strong>Edited safely</strong></p>', $component->get('saved'));
+    }
+}
