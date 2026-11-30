@@ -4,10 +4,9 @@
  * Query-selected overrides replace load-capable native nodes; no bundler or
  * second ProseMirror instance is needed. Never import into the public bundle.
  */
-export default function canonicalExtension() {
+export default function canonicalExtension(selected = new URL(import.meta.url).searchParams.get('extension')) {
     const { Node, Mark, Extension } = window.FilamentRichEditor.tiptap.core
     const { Plugin } = window.FilamentRichEditor.tiptap.pmState
-    const selected = new URL(import.meta.url).searchParams.get('extension')
     const names = [
         'class', 'id', 'href', 'target', 'rel', 'alt', 'scope', 'colspan', 'rowspan',
         'span', 'start', 'open', 'data-type', 'data-checked', 'data-rc-grid',
@@ -86,7 +85,7 @@ export default function canonicalExtension() {
             attributes: attributes(),
         }],
         addExtensions: () => [
-            node('rcGrid', 'div', 'div[data-rc-grid]', 'rcColumn+'),
+            node('rcGrid', 'div', 'div[data-rc-grid]', 'block+'),
             node('rcColumn', 'div', 'div[data-rc-span]', 'block+'),
             node('rcDiv', 'div', 'div:not([data-rc-grid]):not([data-rc-span]):not([data-rc-embed]):not([data-type])', 'block+'),
             node('taskList', 'ul', 'ul[data-type="taskList"]', 'taskItem+'),
