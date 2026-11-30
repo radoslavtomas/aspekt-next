@@ -396,4 +396,89 @@ final class RichContentPolicyTest extends TestCase
             }
         }
     }
+
+    public function test_unsupported_embed_fallback_retains_safe_children_and_is_canonical_stable(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        foreach ([
+            '<div data-rc-embed="youtube" data-rc-id="abcdefghijk" src="https://example.invalid/video">KEEP IMPORTANT TEXT</div>',
+            '<div data-rc-embed="youtube" data-rc-id="bad" src="https://example.invalid/video"><p>Safe <strong>meaning</strong></p><a href="/books/title">Existing link</a></div>',
+            '<iframe src="https://example.invalid/video"></iframe>',
+        ] as $html) {
+            $result = $service->transform('books', 'body', $html, $policy);
+            $canonical = $result->canonical->toHtml();
+            if (str_contains($html, 'KEEP IMPORTANT TEXT')) {
+                $this->assertStringContainsString('KEEP IMPORTANT TEXT', $canonical);
+            }
+            if (str_contains($html, 'Safe <strong>meaning</strong>')) {
+                $this->assertStringContainsString('<p>Safe <strong>meaning</strong></p>', $canonical);
+                $this->assertStringContainsString('Existing link', $canonical);
+            }
+            $this->assertStringContainsString('href="https://example.invalid/video"', $canonical);
+            $this->assertSame($canonical, $service->transform('books', 'body', $canonical, $policy)->canonical->toHtml());
+            $this->assertStringNotContainsString('<iframe', $result->rendered->toHtml());
+        }
+    }
+
+    public function test_unsupported_storage_embed_fallback_uses_first_pass_batched_evidence_and_diagnostics(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        foreach (['/storage/document.pdf', '/%73torage/document.pdf', '/storage%2fdocument.pdf'] as $url) {
+            $result = $service->transform('books', 'body', '<iframe src="'.$url.'"></iframe>', $policy);
+            $this->assertCount(1, $result->assets);
+            $this->assertStringNotContainsString('href=', $result->canonical->toHtml());
+            $this->assertStringNotContainsString('href=', $result->rendered->toHtml());
+            $this->assertContains($url === '/storage/document.pdf' ? 'media_unverified' : 'media_unsafe', array_column($result->issues, 'code'));
+            $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), $policy)->canonical->toHtml());
+        }
+        $verified = new ContentPolicy(verifiedMedia: [new VerifiedMedia('downloads:1', 'document.pdf', 'download', 'application/pdf', 'pdf', '20')]);
+        $result = $service->transform('books', 'body', '<iframe src="/storage/document.pdf"></iframe>', $verified);
+        $this->assertStringNotContainsString('href=', $result->canonical->toHtml());
+        $this->assertStringContainsString('href="/storage/document.pdf"', $result->rendered->toHtml());
+    }
+
+    public function test_fragment_target_lookup_decodes_percent_encoding_once_like_the_browser(): void
+    {
+        $service = new RichContentService;
+        foreach ([['chapter', 'ch%61pter'], ['a&amp;b', 'a%26b'], ['ch%61pter', 'ch%2561pter']] as [$id, $fragment]) {
+            $result = $service->transform('books', 'body', '<h2 id="'.$id.'">Target</h2><a href="#'.$fragment.'">Jump</a>', new ContentPolicy);
+            $document = HTMLDocument::createFromString('<!doctype html><html><body>'.$result->canonical->toHtml().'</body></html>', 0, 'UTF-8');
+            $this->assertSame('#'.$document->getElementsByTagName('h2')[0]->getAttribute('id'),
+                $document->getElementsByTagName('a')[0]->getAttribute('href'));
+            $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), new ContentPolicy)->canonical->toHtml());
+        }
+    }
+
+    public function test_recognized_provider_embed_retains_supplied_fallback_text_outside_inert_descriptor(): void
+    {
+        $service = new RichContentService;
+        $result = $service->transform('books', 'body', '<iframe src="https://www.youtube.com/embed/abcdefghijk">Important supplied fallback text</iframe>', new ContentPolicy);
+        $this->assertStringContainsString('Important supplied fallback text', $result->canonical->toHtml());
+        $this->assertCount(1, $result->embeds);
+        $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), new ContentPolicy)->canonical->toHtml());
+    }
+
+    public function test_zero_byte_evidence_is_only_valid_for_an_explicit_empty_text_download(): void
+    {
+        $empty = new VerifiedMedia('downloads:1', 'empty.txt', 'download', 'text/plain', 'txt', '0');
+        $resolved = (new MediaResolver(new ContentPolicy(verifiedMedia: [$empty])))->resolveBatch([
+            ['reference' => 'empty.txt', 'purpose' => 'download', 'identity' => 'downloads:1'],
+        ])[0];
+        $this->assertSame('0', $resolved->publicValue()['bytes']);
+        foreach ([
+            ['empty.jpg', 'image', 'image/jpeg', 'jpg'],
+            ['empty.pdf', 'download', 'application/pdf', 'pdf'],
+            ['empty.mp3', 'audio', 'audio/mpeg', 'mp3'],
+            ['empty.mp4', 'video', 'video/mp4', 'mp4'],
+        ] as [$key, $purpose, $mime, $extension]) {
+            try {
+                new VerifiedMedia('files:1', $key, $purpose, $mime, $extension, '0');
+                $this->fail('Zero-byte non-text asset accepted.');
+            } catch (\InvalidArgumentException $failure) {
+                $this->assertSame('invalid_media_evidence', $failure->getMessage());
+            }
+        }
+    }
 }

@@ -132,7 +132,9 @@ final class StructuralNormalizer implements \JsonSerializable
                 if ($id !== '' && strlen($id) <= 128) {
                     $ids[] = $id;
                 }
-                if ($node->localName === 'img' || ($node->localName === 'a' && $this->isAttachment($node))) {
+                $linkOrEmbed = $node->localName === 'a' || $node->localName === 'iframe'
+                    || ($node->localName === 'div' && $node->hasAttribute('data-rc-embed'));
+                if ($node->localName === 'img' || ($linkOrEmbed && $this->isAttachment($node))) {
                     $images[] = $node;
                 }
             }
@@ -173,7 +175,7 @@ final class StructuralNormalizer implements \JsonSerializable
             if ($identity !== '' && ! preg_match('/^(files|downloads):[1-9][0-9]{0,19}$/D', $identity)) {
                 $identity = 'forged';
             }
-            $reference = $image->hasAttribute('data-rc-media') ? self::attribute($image, 'data-rc-media') : self::attribute($image, $image->localName === 'img' ? 'src' : 'href');
+            $reference = $this->mediaReference($image);
             $this->assets[] = ['reference' => $reference, 'purpose' => $image->localName === 'img' ? 'image' : 'download', 'identity' => $identity === '' ? null : $identity];
         }
         $this->resolved = (new MediaResolver($this->policy))->resolveBatch($this->assets);
@@ -286,13 +288,9 @@ final class StructuralNormalizer implements \JsonSerializable
         if ($tag === 'a') {
             $href = self::attribute($node, 'href');
             if ($href !== '') {
-                $decision = (new UrlPolicy)->link($href);
-                if ($decision->url !== null) {
-                    if (str_starts_with($href, '#')) {
-                        $id = substr($href, 1);
-                        $href = '#'.($this->anchors[$id] ?? (preg_match('/^rc-[0-9a-f]{16}$/D', $id) ? $id : 'rc-'.substr(hash('sha256', $id), 0, 16)));
-                    }
-                    $attrs['href'] = $href;
+                $safeHref = $this->linkHref($href);
+                if ($safeHref !== null) {
+                    $attrs['href'] = $safeHref;
                 } else {
                     $this->issue('unsafe_url');
                 }
@@ -404,15 +402,33 @@ final class StructuralNormalizer implements \JsonSerializable
     private function isAttachment(Element $node): bool
     {
         return $node->hasAttribute('data-rc-media') || $node->hasAttribute('data-id')
-            || StoragePath::isReference(self::attribute($node, 'href'), $this->policy->storageOrigins);
+            || StoragePath::isReference($this->mediaReference($node), $this->policy->storageOrigins);
     }
 
-    private function attachment(Element $node): string
+    private function mediaReference(Element $node): string
+    {
+        return $node->hasAttribute('data-rc-media') ? self::attribute($node, 'data-rc-media')
+            : self::attribute($node, $node->localName === 'a' ? 'href' : 'src');
+    }
+
+    private function linkHref(string $href): ?string
+    {
+        $safe = (new UrlPolicy)->publicLink($href, $this->policy->storageOrigins)->url;
+        if ($safe !== null && str_starts_with($safe, '#')) {
+            // A browser decodes a fragment once when matching the document ID, not recursively.
+            $id = rawurldecode(substr($safe, 1));
+            $safe = '#'.($this->anchors[$id] ?? (preg_match('/^rc-[0-9a-f]{16}$/D', $id) ? $id : 'rc-'.substr(hash('sha256', $id), 0, 16)));
+        }
+
+        return $safe;
+    }
+
+    private function attachment(Element $node, ?string $content = null): string
     {
         $resolution = $this->resolved[spl_object_id($node) + 100000];
-        $reference = $node->hasAttribute('data-rc-media') ? self::attribute($node, 'data-rc-media') : self::attribute($node, 'href');
+        $reference = $this->mediaReference($node);
         $key = StoragePath::normalize($reference, $this->policy->storageOrigins);
-        $content = $this->children($node);
+        $content ??= $this->children($node);
         if ($resolution->status !== MediaStatus::VerifiedPublic) {
             $this->issue('media_'.$resolution->status->value);
         }
@@ -461,15 +477,35 @@ final class StructuralNormalizer implements \JsonSerializable
         }
         if ($descriptor === null) {
             $this->issue('unsupported_embed');
-            $url = $urls->link(self::attribute($node, 'src'))->url;
+            $content = $this->children($node);
+            $reference = self::attribute($node, 'src');
+            if ($reference === '') {
+                return $content;
+            }
+            if ($this->isAttachment($node)) {
+                // Resolved with all other references in preflight, never a special URL escape hatch.
+                $fallback = $this->attachment($node, 'Video');
+            } else {
+                $url = $this->linkHref($reference);
+                if ($url === null) {
+                    $this->issue('unsafe_url');
 
-            return $url === null ? $this->children($node) : $this->element('a', ['href' => $url, 'rel' => 'noopener noreferrer'], 'Video');
+                    return $content;
+                }
+                $fallback = $this->element('a', ['href' => $url], 'Video');
+            }
+
+            // Keep supplied rich children separate: wrapping them can create invalid nested anchors.
+            return $content === '' ? $fallback : $this->element('div', [], $content.$fallback);
         }
         $this->embeds[] = $descriptor;
         $label = $descriptor->provider === 'youtube' ? 'Video on YouTube' : 'Video on Vimeo';
         $link = $this->element('a', ['href' => $descriptor->url(), 'rel' => 'noopener noreferrer'], $label);
 
-        return $this->element('div', ['data-rc-embed' => $descriptor->provider, 'data-rc-id' => $descriptor->id], $link);
+        $inert = $this->element('div', ['data-rc-embed' => $descriptor->provider, 'data-rc-id' => $descriptor->id], $link);
+        $fallback = $node->localName === 'iframe' ? $this->children($node) : '';
+
+        return $fallback === '' ? $inert : $this->element('div', [], $inert.$fallback);
     }
 
     private function grid(Element $node): ?int
