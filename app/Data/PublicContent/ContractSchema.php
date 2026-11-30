@@ -2,6 +2,7 @@
 
 namespace App\Data\PublicContent;
 
+use App\Support\Media\StoragePath;
 use App\Support\PublicContent\UrlPolicy;
 
 /**
@@ -37,6 +38,13 @@ final class ContractSchema
             'Category' => ['id' => 'id', 'sectionKey' => 'key', 'nameSk' => 'text', 'nameEn' => 'text', 'url' => '?internal', 'position' => 'integer', 'dynamic' => 'boolean'],
             'Navigation' => ['sectionKey' => 'key', 'nameSk' => 'text', 'nameEn' => 'text', 'url' => '?internal', 'position' => 'integer', 'categories' => 'Category[]'],
         ];
+    }
+
+    private static function mediaUrl(string $value): bool
+    {
+        $key = StoragePath::normalize($value);
+
+        return $key !== null && $value === '/storage/'.StoragePath::encode($key);
     }
 
     /** @param array<string, mixed> $data */
@@ -99,8 +107,8 @@ final class ContractSchema
             'date' => self::date($value),
             'time' => preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$/D', $value) === 1,
             'internal' => (new UrlPolicy)->internalRoute($value)->url !== null,
-            'link' => (new UrlPolicy)->link($value)->url !== null,
-            'mediaUrl' => str_starts_with($value, '/storage/') && (new UrlPolicy)->internalRoute($value)->url !== null,
+            'link' => (new UrlPolicy)->publicLink($value)->url !== null,
+            'mediaUrl' => self::mediaUrl($value),
             default => false,
         };
     }
