@@ -8,7 +8,15 @@ final readonly class MediaResolution
         public MediaStatus $status,
         public ?string $url = null,
         public ?VerifiedMedia $media = null,
-    ) {}
+    ) {
+        if ($status === MediaStatus::VerifiedPublic) {
+            if ($media === null || $url !== '/storage/'.StoragePath::encode($media->key)) {
+                throw new \InvalidArgumentException('invalid_public_media_resolution');
+            }
+        } elseif ($url !== null || $media !== null) {
+            throw new \InvalidArgumentException('unavailable_media_has_no_url');
+        }
+    }
 
     /** No key, disk, private identity or signed URL crosses this boundary.
      * @return array{url: string, format: string, bytes: string, width: ?int, height: ?int, alt: ?string}|null

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Enums\Locale;
 use App\Support\LegacyImport\Registry;
 use App\Support\Media\MediaResolver;
 use App\Support\Media\MediaStatus;
@@ -232,5 +233,126 @@ final class RichContentPolicyTest extends TestCase
         $this->assertStringContainsString('text-align:center', $result->rendered->toHtml());
         $this->assertStringNotContainsString('position', $result->rendered->toHtml());
         $this->assertStringNotContainsString('url(', $result->rendered->toHtml());
+    }
+
+    public function test_safe_space_filenames_are_encoded_contextually_and_origin_aliases_are_exact(): void
+    {
+        foreach (['covers/Žena kniha.jpg', '/storage/covers/%C5%BDena%20kniha.jpg'] as $reference) {
+            $this->assertSame('covers/Žena kniha.jpg', StoragePath::normalize($reference));
+        }
+        $origins = ['https://old.example.invalid'];
+        $this->assertSame('covers/Žena kniha.jpg', StoragePath::normalize('https://old.example.invalid/storage/covers/%C5%BDena%20kniha.jpg', $origins));
+        foreach (['https://old.example.invalid.evil.invalid/storage/a.jpg', 'https://old.example.invalid@evil.invalid/storage/a.jpg', 'https://old.example.invalid:443/storage/a.jpg', 'https://old.example.invalid/storage/a%2520b.jpg'] as $reference) {
+            $this->assertNull(StoragePath::normalize($reference, $origins));
+        }
+        $asset = new VerifiedMedia('files:1', 'covers/Žena kniha.jpg', 'image', 'image/jpeg', 'jpg', '20');
+        $result = (new RichContentService)->transform('books', 'body', '<img src="/storage/covers/%C5%BDena%20kniha.jpg" data-id="1" alt="Supplied">', new ContentPolicy(verifiedMedia: [$asset]));
+        $this->assertStringContainsString('src="/storage/covers/%C5%BDena%20kniha.jpg"', $result->rendered->toHtml());
+    }
+
+    public function test_attribute_table_grid_bounds_and_encoding_controls_are_explicit(): void
+    {
+        $cases = [
+            [new ContentPolicy(maxAttributes: 1), '<p title="x" class="y">Text</p>', 'attribute_limit'],
+            [new ContentPolicy, '<p title="'.str_repeat('x', 4097).'">Text</p>', 'attribute_size_limit'],
+            [new ContentPolicy(maxTableCells: 1), '<table><tr><td>A</td><td>B</td></tr></table>', 'table_limit'],
+            [new ContentPolicy(maxGridColumns: 2), '<div data-rc-grid="3"><p>Text</p></div>', 'grid_limit'],
+            [new ContentPolicy, '<table><tr><td colspan="101">Text</td></tr></table>', 'table_or_list_value_limit'],
+            [new ContentPolicy, "<p>Text\0</p>", 'invalid_control'],
+        ];
+        foreach ($cases as [$policy, $html, $code]) {
+            try {
+                (new RichContentService)->transform('books', 'body', $html, $policy);
+                $this->fail('Expected explicit bound rejection.');
+            } catch (RichContentRejected $failure) {
+                $this->assertSame($code, $failure->reason);
+            }
+        }
+    }
+
+    public function test_spoofed_embed_metadata_never_discards_unrelated_safe_text(): void
+    {
+        $html = '<div data-rc-embed="youtube" data-rc-id="abcdefghijk"><p>Important safe meaning</p></div>';
+        $result = (new RichContentService)->transform('books', 'body', $html, new ContentPolicy);
+        $this->assertStringContainsString('Important safe meaning', $result->canonical->toHtml());
+        $this->assertContains('invalid_embed', array_column($result->issues, 'code'));
+        $this->assertCount(0, $result->embeds);
+    }
+
+    public function test_unsupported_classes_and_image_handlers_are_review_visible_without_leaking_values(): void
+    {
+        $result = (new RichContentService)->transform('books', 'body', '<p class="overlay-secret" style="position:fixed">Text</p><img src="missing.jpg" onerror="sensitive()" alt="Supplied">', new ContentPolicy);
+        $this->assertContains('class_removed', array_column($result->issues, 'code'));
+        $this->assertContains('attribute_removed', array_column($result->issues, 'code'));
+        $this->assertContains('style_normalized', array_column($result->issues, 'code'));
+        $issues = json_encode($result->issues, JSON_THROW_ON_ERROR);
+        foreach (['secret', 'sensitive', 'missing.jpg', 'position'] as $private) {
+            $this->assertStringNotContainsString($private, $issues);
+        }
+    }
+
+    public function test_media_statuses_purposes_mime_and_public_value_omissions_are_explicit(): void
+    {
+        $policy = new ContentPolicy(missingKeys: ['missing.jpg']);
+        $results = (new MediaResolver($policy))->resolveBatch([
+            ['reference' => 'missing.jpg', 'purpose' => 'image', 'identity' => null],
+            ['reference' => 'safe.jpg', 'purpose' => 'unknown', 'identity' => null],
+            ['reference' => 'unsafe.svg', 'purpose' => 'image', 'identity' => null],
+        ]);
+        $this->assertSame(MediaStatus::Missing, $results[0]->status);
+        $this->assertSame(MediaStatus::Unsupported, $results[1]->status);
+        $this->assertSame(MediaStatus::Unsafe, $results[2]->status);
+        foreach ($results as $result) {
+            $this->assertNull($result->publicValue());
+        }
+        $evidence = new VerifiedMedia('files:1', 'safe.jpg', 'image', 'image/jpeg', 'jpg', '9007199254740993');
+        $resolved = (new MediaResolver(new ContentPolicy(verifiedMedia: [$evidence])))->resolveBatch([
+            ['reference' => 'safe.jpg', 'purpose' => 'download', 'identity' => 'files:1'],
+            ['reference' => 'safe.jpg', 'purpose' => 'image', 'identity' => 'files:1'],
+        ]);
+        $this->assertNull($resolved[0]->url);
+        $public = $resolved[1]->publicValue();
+        $this->assertSame('9007199254740993', $public['bytes']);
+        $this->assertNull($public['alt']);
+        foreach (['identity', 'key', 'disk', 'path', 'signedUrl'] as $private) {
+            $this->assertArrayNotHasKey($private, $public);
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        new VerifiedMedia('files:2', 'unsafe.jpg', 'image', 'text/html', 'jpg', '20');
+    }
+
+    public function test_task_state_is_accessible_text_in_explicit_ui_locale_and_never_persisted_as_editor_content(): void
+    {
+        $service = new RichContentService;
+        $html = '<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>First</p></li><li data-type="taskItem" data-checked="false"><p>Second</p></li></ul>';
+        $sk = $service->transform('books', 'body', $html, new ContentPolicy(renderLocale: Locale::Slovak));
+        $en = $service->transform('books', 'body', $html, new ContentPolicy(renderLocale: Locale::English));
+        $this->assertSame($sk->canonical->toHtml(), $en->canonical->toHtml());
+        $this->assertStringNotContainsString('rc-task-state', $sk->canonical->toHtml());
+        $this->assertStringContainsString('Dokončená úloha: ', $sk->rendered->toHtml());
+        $this->assertStringContainsString('Nedokončená úloha: ', $sk->rendered->toHtml());
+        $this->assertStringContainsString('Completed task: ', $en->rendered->toHtml());
+        $this->assertStringContainsString('Incomplete task: ', $en->rendered->toHtml());
+        $this->assertStringNotContainsString('<input', $en->rendered->toHtml());
+        $this->assertNotSame($sk->fingerprint, $en->fingerprint);
+    }
+
+    public function test_storage_like_anchor_variants_cannot_escape_the_evidence_boundary(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy(storageOrigins: ['https://old.example.invalid']);
+        foreach (['/%73torage/document.pdf', 'storage/document.pdf', '%73torage/document.pdf', '/%2573torage/document.pdf',
+            '/storage%2Fdocument.pdf', '/%73torage%2fdocument.pdf', 'https://OLD.EXAMPLE.INVALID/storage/document.pdf',
+            'https://old.example.invalid/%73torage/document.pdf', 'https://old.example.invalid:443/storage/document.pdf'] as $reference) {
+            $result = $service->transform('books', 'links', '<a href="'.$reference.'">Download</a>', $policy);
+            $this->assertStringNotContainsString('href=', $result->canonical->toHtml(), $reference);
+            $this->assertStringNotContainsString('href=', $result->rendered->toHtml(), $reference);
+            $this->assertStringContainsString('Download', $result->rendered->toHtml());
+            $this->assertNotEmpty($result->issues);
+            $this->assertTrue(StoragePath::isReference($reference, $policy->storageOrigins));
+            $this->assertNull((new UrlPolicy)->publicLink($reference, $policy->storageOrigins)->url);
+        }
+        $this->assertStringContainsString('href="https://editorial.invalid/storage/document.pdf"',
+            $service->transform('books', 'links', '<a href="https://editorial.invalid/storage/document.pdf">Editorial link</a>', $policy)->rendered->toHtml());
     }
 }
