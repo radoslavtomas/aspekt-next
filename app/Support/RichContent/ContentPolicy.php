@@ -2,6 +2,8 @@
 
 namespace App\Support\RichContent;
 
+use App\Enums\Locale;
+use App\Support\LegacyImport\Registry;
 use App\Support\Media\StoragePath;
 use App\Support\Media\VerifiedMedia;
 use App\Support\PublicContent\UrlPolicy;
@@ -23,6 +25,7 @@ final readonly class ContentPolicy
         public array $storageOrigins = [],
         public array $verifiedMedia = [],
         public array $missingKeys = [],
+        public Locale $renderLocale = Locale::Slovak,
     ) {
         if ($maxBytes < 1 || $maxBytes > 1048576 || $maxNodes < 1 || $maxNodes > 20000
             || $maxDepth < 1 || $maxDepth > 64 || $maxAttributes < 1 || $maxAttributes > 64
@@ -65,16 +68,24 @@ final readonly class ContentPolicy
         $missing = $this->missingKeys;
         sort($origins);
         sort($missing);
+        $fields = [];
+        foreach (Registry::tables() as $table) {
+            foreach (Registry::richFields($table) as $column) {
+                $fields[$table.'.'.$column] = FieldProfiles::compact($table, $column) ? 'compact' : 'full';
+            }
+        }
 
         return 'rcm1-'.hash('sha256', json_encode([
             'rules' => RichContentService::RULES_VERSION,
             'elements' => StructuralNormalizer::ELEMENTS,
             'tokens' => StyleTokens::VERSION,
             'profiles' => FieldProfiles::VERSION,
+            'fields' => $fields, 'layouts' => StructuralNormalizer::LAYOUTS, 'breakpoints' => StructuralNormalizer::BREAKPOINTS,
             'url' => UrlPolicy::VERSION, 'storage' => StoragePath::VERSION,
             'formats' => VerifiedMedia::FORMATS, 'extensions' => StoragePath::EXTENSIONS,
             'limits' => [$this->maxBytes, $this->maxNodes, $this->maxDepth, $this->maxAttributes, $this->maxTableCells, $this->maxGridColumns],
             'origins' => $origins, 'evidence' => $evidence, 'missing' => $missing,
+            'render_locale' => $this->renderLocale->value,
             'dependencies' => ['symfony/html-sanitizer' => InstalledVersions::getVersion('symfony/html-sanitizer'),
                 'php' => PHP_VERSION, 'libxml' => LIBXML_DOTTED_VERSION,
                 'filament/forms' => InstalledVersions::getVersion('filament/forms'), 'ueberdosis/tiptap-php' => InstalledVersions::getVersion('ueberdosis/tiptap-php')],
