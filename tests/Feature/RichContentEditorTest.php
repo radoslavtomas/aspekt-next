@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\RichContent\CanonicalRichEditor;
 use App\Filament\RichContent\EditorContent;
+use App\Filament\RichContent\EditorDocument;
 use App\Filament\RichContent\VerifiedAttachmentProvider;
 use App\Support\Media\VerifiedMedia;
 use App\Support\RichContent\ContentPolicy;
@@ -151,5 +152,36 @@ class RichContentEditorTest extends TestCase
         } catch (RichContentRejected) {
             $this->assertFalse($payload->called);
         }
+    }
+
+    public function test_native_heading_nullable_defaults_do_not_exhaust_emitted_attribute_budget(): void
+    {
+        // Installed Filament heading schema: all 23 global canonical defaults
+        // plus native Heading.level and TextAlign.textAlign (25 JSON keys).
+        $attributes = array_fill_keys(EditorDocument::ATTRIBUTES, null);
+        $attributes['level'] = 2;
+        $attributes['textAlign'] = 'start';
+        $attributes['class'] = 'rc-align-center';
+        $this->assertCount(25, $attributes);
+        $state = ['type' => 'doc', 'content' => [[
+            'type' => 'heading', 'attrs' => $attributes,
+            'content' => [['type' => 'text', 'text' => 'Real browser heading']],
+        ]]];
+        $boundary = $this->boundary();
+        $this->assertSame('<h2 class="rc-align-center">Real browser heading</h2>', $boundary->persist($state));
+        $this->assertSame('<h2 class="rc-align-center">Real browser heading</h2>', $boundary->persist($boundary->hydrate($state)));
+    }
+
+    public function test_unknown_nullable_metadata_still_counts_toward_attribute_limit(): void
+    {
+        $attributes = array_fill_keys(EditorDocument::ATTRIBUTES, null);
+        for ($i = 0; $i < 25; $i++) {
+            $attributes['unknown-'.$i] = null;
+        }
+        $this->expectException(RichContentRejected::class);
+        $this->expectExceptionMessage('attribute_limit');
+        $this->boundary()->persist(['type' => 'doc', 'content' => [[
+            'type' => 'heading', 'attrs' => $attributes,
+        ]]]);
     }
 }

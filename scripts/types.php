@@ -1,7 +1,7 @@
 <?php
 
-use App\Data\ShellProps;
 use App\Data\PublicContent\ContractSchema;
+use App\Data\ShellProps;
 use App\Enums\Locale;
 
 require dirname(__DIR__).'/vendor/autoload.php';
