@@ -99,6 +99,31 @@ test('old hostile persistence is inert in real SSR without JS and after hydratio
     }
 })
 
+test('mutation corpus remains inert after PHP SSR and real Chromium reparsing with and without JavaScript', async ({ browser }) => {
+    for (const payload of ['math', 'noscript', 'table', 'css', 'embed', 'storage']) {
+        for (const javaScriptEnabled of [false, true]) {
+            const context = await browser.newContext({ javaScriptEnabled })
+            const remote = await observeNetwork(context)
+            try {
+                const page = await context.newPage()
+                await page.goto(`${renderUrl}?case=mutation-${payload}`)
+                await expect(page.locator('#assurance-rich')).toContainText('Independent mutation survivor')
+                if (javaScriptEnabled) await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+                await assertInert(page)
+                if (payload === 'embed') {
+                    await expect(page.locator('#assurance-rich a[href]')).toHaveCount(1)
+                    await expect(page.locator('#assurance-rich a[href]')).toHaveAttribute('href', 'https://www.youtube.com/watch?v=abcdefghijk')
+                } else {
+                    await expect(page.locator('#assurance-rich a[href]')).toHaveCount(0)
+                }
+                expect(remote).toEqual([])
+            } finally {
+                await context.close()
+            }
+        }
+    }
+})
+
 test('execution negative control proves script and handler canaries are not hidden by CSP', async ({ page, context }) => {
     const remote = await observeNetwork(context)
     await page.goto('/_assurance/rich-content/csp-control')
@@ -187,6 +212,32 @@ test('pasted HTML and forged Livewire editor JSON cannot execute or load provide
     await expect(page.locator('#assurance-rich')).toContainText('Forged unavailable image')
     await expect(page.locator('#assurance-rich a[href]')).toHaveCount(0)
     await assertInert(page)
+    expect(remote).toEqual([])
+})
+
+test('renderer disclosure keyboard, asymmetric grid, native table reflow and axe work independently of editing', async ({ page, context }) => {
+    const remote = await observeNetwork(context)
+    await page.goto(renderUrl)
+    await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
+    const summary = page.locator('#assurance-rich summary')
+    await summary.focus()
+    await expect(summary).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#assurance-rich details')).toHaveAttribute('open', '')
+    await expect(page.getByText('Disclosure content', { exact: true })).toBeVisible()
+    await page.keyboard.press('Space')
+    await expect(page.locator('#assurance-rich details')).not.toHaveAttribute('open', '')
+    const grid = page.locator('#assurance-rich [data-rc-grid]')
+    const wide = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat))
+    expect(wide).toHaveLength(2)
+    expect((wide[0] ?? 0) / (wide[1] ?? 1)).toBeCloseTo(2, 1)
+    await page.setViewportSize({ width: 320, height: 800 })
+    expect(await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await page.locator('#assurance-rich table').evaluate((element) => getComputedStyle(element).display)).toBe('table')
+    await expect(page.getByRole('table', { name: 'Synthetic table' })).toBeVisible()
+    await expect(page.getByRole('columnheader')).toHaveCount(2)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     expect(remote).toEqual([])
 })
 
