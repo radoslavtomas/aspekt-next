@@ -294,12 +294,10 @@ final readonly class ApprovedRecord
     /** @return array{html: string, policy: string}|null */
     private function rich(string $column): ?array
     {
-        $p = $this->policy;
-        $uiPolicy = new ContentPolicy(
-            $p->maxBytes, $p->maxNodes, $p->maxDepth, $p->maxAttributes, $p->maxTableCells, $p->maxGridColumns,
-            $p->storageOrigins, $p->verifiedMedia, $p->missingKeys, $this->lookup->locale,
-        );
-        $rendered = (new RichContentService)->transform($this->lookup->kind->value, $column, $this->row->{$column}, $uiPolicy)->rendered;
+        if ($this->row->{$column} === null) {
+            return null;
+        }
+        $rendered = (new RichContentService)->transform($this->lookup->kind->value, $column, $this->row->{$column}, $this->policy)->rendered;
 
         return $rendered === null ? null : (new RichValue($rendered))->toArray();
     }
