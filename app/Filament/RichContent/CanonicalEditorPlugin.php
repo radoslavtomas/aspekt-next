@@ -21,7 +21,23 @@ final class CanonicalEditorPlugin implements RichContentPlugin
     public function getTipTapPhpExtensions(): array
     {
         return [
-            new StarterKit,
+            new StarterKit(['codeBlock' => false]),
+            new class extends Nodes\CodeBlock
+            {
+                /** @return array<string, array<string, mixed>> */
+                public function addAttributes(): array
+                {
+                    return [
+                        ...parent::addAttributes(),
+                        // Private parse-only metadata: native PHP Tiptap trims
+                        // all leading LF from individual text nodes, even PRE.
+                        'rcCodeText' => [
+                            'parseHTML' => static fn (\DOMNode $node): string => $node->textContent,
+                            'rendered' => false,
+                        ],
+                    ];
+                }
+            },
             new Marks\Underline, new Marks\Subscript, new Marks\Superscript, new Marks\Highlight,
             new Nodes\Table, new Nodes\TableRow, new Nodes\TableCell, new Nodes\TableHeader,
             new Nodes\Details(['persist' => true]), new Nodes\DetailsSummary, new Nodes\DetailsContent,

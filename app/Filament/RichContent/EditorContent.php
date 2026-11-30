@@ -33,6 +33,13 @@ final readonly class EditorContent
      */
     private function browserStructure(array $node): array
     {
+        if (($node['type'] ?? '') === 'codeBlock' && isset($node['attrs']['rcCodeText'])) {
+            $text = $node['attrs']['rcCodeText'];
+            unset($node['attrs']['rcCodeText']);
+            $node['content'] = $text === '' ? [] : [['type' => 'text', 'text' => $text]];
+
+            return $node;
+        }
         if (($node['type'] ?? '') === 'rcEmbed') {
             // Browser embeds are inert atoms; the shared descriptor reconstructs
             // their ordinary link during the next bounded server projection.
