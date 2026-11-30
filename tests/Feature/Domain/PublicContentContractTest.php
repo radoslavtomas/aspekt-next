@@ -88,14 +88,14 @@ final class PublicContentContractTest extends TestCase
 
     public function test_blog_section_category_and_person_type_are_explicit(): void
     {
-        DB::table('blogs')->insert(['title' => 'Synthetic', 'slug' => 'visible', 'body' => '', 'blog_type_id' => 3, 'published' => true, 'publish_at' => '2025-01-01 00:00:00', 'language' => 'en']);
+        $blogId = DB::table('blogs')->insertGetId(['title' => 'Synthetic', 'slug' => 'visible', 'body' => '', 'blog_type_id' => 3, 'published' => true, 'publish_at' => '2025-01-01 00:00:00', 'language' => 'en']);
         $this->assertSame('not_found', $this->resolver()->detail($this->lookup(ContentKind::Blog))->status->value);
         DB::table('blogs')->update(['blog_type_id' => 2]);
         $this->assertSame('found', $this->resolver()->detail($this->lookup(ContentKind::Blog))->status->value);
         DB::table('categories')->insert(['id' => 20, 'navigation_id' => 2, 'is_dynamic' => true, 'name_sk' => 'Test', 'name_en' => 'Test', 'url' => 'test', 'active' => true, 'position' => 0]);
         $lookup = $this->lookup(ContentKind::Blog, category: CategorySelection::memberOf('20'));
         $this->assertSame('not_found', $this->resolver()->detail($lookup)->status->value);
-        DB::table('blog_category')->insert(['blog_id' => 1, 'category_id' => 20]);
+        DB::table('blog_category')->insert(['blog_id' => $blogId, 'category_id' => 20]);
         $this->assertSame('found', $this->resolver()->detail($lookup)->status->value);
         DB::table('categories')->where('id', 20)->update(['active' => false]);
         $this->assertSame('not_found', $this->resolver()->detail($lookup)->status->value);
