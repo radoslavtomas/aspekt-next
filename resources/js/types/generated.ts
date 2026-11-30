@@ -11,3 +11,170 @@ export interface SharedProps {
     locale: Locale
     shell: ShellCopy
 }
+export type DecimalString = `${bigint}`
+export type ContentLanguage = '' | 'sk' | 'en'
+export interface RichValue {
+    html: string
+    policy: string
+}
+export interface PublicAsset {
+    id: DecimalString
+    kind: 'file' | 'download' | 'image'
+    url: string
+    name: string | null
+    mime: string | null
+    bytes: DecimalString | null
+    width: number | null
+    height: number | null
+    alt: string | null
+}
+export interface PublicLink {
+    label: string
+    url: string
+    external: boolean
+}
+export interface BookList {
+    id: DecimalString
+    title: string
+    subtitle: string | null
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue | null
+    image: PublicAsset | null
+    authors: string | null
+    isProduct: boolean
+    isEbook: boolean
+    aspektPriceCents: DecimalString | null
+}
+export interface BookDetail {
+    id: DecimalString
+    title: string
+    subtitle: string | null
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue | null
+    image: PublicAsset | null
+    authors: string | null
+    isProduct: boolean
+    isEbook: boolean
+    aspektPriceCents: DecimalString | null
+    editors: string | null
+    translation: string | null
+    body: RichValue | null
+    sample: RichValue | null
+    links: RichValue | null
+    commonPriceCents: DecimalString | null
+    pages: number | null
+    isbn: string | null
+    retailerLinks: PublicLink[]
+    files: PublicAsset[]
+    downloads: PublicAsset[]
+}
+export interface BlogList {
+    id: DecimalString
+    title: string
+    subtitle: string | null
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue | null
+    image: PublicAsset | null
+    authors: string | null
+    sectionKey: string
+}
+export interface BlogDetail {
+    id: DecimalString
+    title: string
+    subtitle: string | null
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue | null
+    image: PublicAsset | null
+    authors: string | null
+    sectionKey: string
+    authorsCite: string | null
+    body: RichValue
+    links: RichValue | null
+    files: PublicAsset[]
+    downloads: PublicAsset[]
+}
+export interface EventList {
+    id: DecimalString
+    title: string
+    subtitle: string | null
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue | null
+    image: PublicAsset | null
+    dateStart: string | null
+    dateEnd: string | null
+    timeStart: string | null
+    timeEnd: string | null
+    place: string | null
+}
+export interface EventDetail {
+    id: DecimalString
+    title: string
+    subtitle: string | null
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue | null
+    image: PublicAsset | null
+    dateStart: string | null
+    dateEnd: string | null
+    timeStart: string | null
+    timeEnd: string | null
+    place: string | null
+    body: RichValue
+    links: RichValue | null
+}
+export interface PersonList {
+    id: DecimalString
+    title: string
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue
+    image: PublicAsset | null
+    typeId: number
+}
+export interface PersonDetail {
+    id: DecimalString
+    title: string
+    url: string | null
+    language: ContentLanguage
+    teaser: RichValue
+    image: PublicAsset | null
+    typeId: number
+    body: RichValue
+    links: RichValue | null
+}
+export interface PageList {
+    id: DecimalString
+    nameSk: string
+    nameEn: string | null
+    url: string | null
+}
+export interface PageDetail {
+    id: DecimalString
+    nameSk: string
+    nameEn: string | null
+    url: string | null
+    bodySk: RichValue
+    bodyEn: RichValue | null
+}
+export interface Category {
+    id: DecimalString
+    sectionKey: string
+    nameSk: string
+    nameEn: string
+    url: string | null
+    position: number
+    dynamic: boolean
+}
+export interface Navigation {
+    sectionKey: string
+    nameSk: string
+    nameEn: string
+    url: string | null
+    position: number
+    categories: Category[]
+}
