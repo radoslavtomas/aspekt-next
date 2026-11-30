@@ -40,9 +40,9 @@ final class PublicContentBoundaryTest extends TestCase
         ], $aliases), $policy ?? new ContentPolicy, new DateTimeImmutable('2026-01-01T12:00:00+00:00'));
     }
 
-    private function book(bool $published = true, string $slug = 'visible'): void
+    private function book(bool $published = true, string $slug = 'visible'): int
     {
-        DB::table('books')->insert(['title' => 'Synthetic', 'slug' => $slug, 'published' => $published, 'published_at' => '2025-01-01 00:00:00', 'language' => 'en']);
+        return DB::table('books')->insertGetId(['title' => 'Synthetic', 'slug' => $slug, 'published' => $published, 'published_at' => '2025-01-01 00:00:00', 'language' => 'en']);
     }
 
     public function test_aliases_recheck_visibility_collisions_and_reject_chains(): void
@@ -65,13 +65,14 @@ final class PublicContentBoundaryTest extends TestCase
 
     public function test_media_requires_evidence_and_keeps_file_download_identity_and_exact_bytes(): void
     {
-        $this->book();
+        $this->book(false, 'synthetic-earlier-draft');
+        $bookId = $this->book();
         DB::table('books')->update(['cover' => 'covers/unverified.jpg']);
         foreach (['files', 'downloads'] as $table) {
             DB::table($table)->insert(['id' => 1, 'filename' => 'Supplied name', 'filepath' => 'public/files/Synthetic file.pdf', 'filemime' => 'UNTRUSTED', 'filesize' => 0]);
         }
-        DB::table('book_file')->insert(['book_id' => 1, 'file_id' => 1]);
-        DB::table('book_download')->insert(['book_id' => 1, 'download_id' => 1]);
+        DB::table('book_file')->insert(['book_id' => $bookId, 'file_id' => 1]);
+        DB::table('book_download')->insert(['book_id' => $bookId, 'download_id' => 1]);
         $unverified = $this->resolver()->detail($this->lookup())->content->toArray();
         $this->assertNull($unverified['image']);
         $this->assertSame([], $unverified['files']);
