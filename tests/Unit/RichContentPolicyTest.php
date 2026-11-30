@@ -1,0 +1,236 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Support\LegacyImport\Registry;
+use App\Support\Media\MediaResolver;
+use App\Support\Media\MediaStatus;
+use App\Support\Media\StoragePath;
+use App\Support\Media\VerifiedMedia;
+use App\Support\PublicContent\UrlPolicy;
+use App\Support\RichContent\ContentPolicy;
+use App\Support\RichContent\RichContentRejected;
+use App\Support\RichContent\RichContentService;
+use Dom\HTMLDocument;
+use PHPUnit\Framework\TestCase;
+
+final class RichContentPolicyTest extends TestCase
+{
+    public function test_every_registered_field_is_supported_and_null_empty_and_blank_remain_distinct(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        foreach (Registry::tables() as $table) {
+            foreach (Registry::richFields($table) as $column) {
+                $this->assertNull($service->transform($table, $column, null, $policy)->canonical);
+                $this->assertSame('', $service->transform($table, $column, '', $policy)->canonical->toHtml());
+                $this->assertSame(' ', $service->transform($table, $column, ' ', $policy)->canonical->toHtml());
+                $result = $service->transform($table, $column, '<p>Žena <strong>text</strong></p>', $policy);
+                $this->assertSame('<p>Žena <strong>text</strong></p>', $result->rendered->toHtml());
+            }
+        }
+        $this->expectException(RichContentRejected::class);
+        $service->transform('orders', 'comment', '<p>Not registered</p>', $policy);
+    }
+
+    public function test_hostile_markup_is_structurally_removed_with_bounded_codes_and_safe_text_retained(): void
+    {
+        $html = '<script>alert(1)</script><p onclick="evil()" style="position:fixed;background:url(https://evil.invalid)">Safe <a href="jav&#x61;script:evil()">text</a><svg><a onload="evil()">bad</a></svg></p>';
+        $result = (new RichContentService)->transform('books', 'body', $html, new ContentPolicy);
+        $this->assertSame('<p>Safe <a>text</a></p>', $result->canonical->toHtml());
+        $this->assertContains('unsafe_url', array_column($result->issues, 'code'));
+        $this->assertNotEmpty($result->issues);
+        foreach ($result->issues as $issue) {
+            $this->assertMatchesRegularExpression('/^[a-z_]+$/D', $issue->code);
+            $this->assertGreaterThan(0, $issue->count);
+        }
+    }
+
+    public function test_legacy_structure_and_safe_style_tokens_are_idempotent_and_embeds_are_inert(): void
+    {
+        $html = '<h2 id="chapter">Title</h2><a href="#chapter">Jump</a><div class="grid-layout" style="--cols: repeat(2, 1fr)"><div class="grid-layout-col" style="--col-span:span 1"><p style="text-align:center;color:#a220e8">Text</p></div></div><details open><summary>More</summary><table><tr><th scope="col">Head</th><td colspan="2">Value</td></tr></table></details><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked></label><div><p>Task</p></div></li></ul><div data-youtube-video><iframe src="https://www.youtube.com/embed/abcdefghijk"></iframe></div>';
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        $result = $service->transform('pages', 'body_sk', $html, $policy);
+        $canonical = $result->canonical->toHtml();
+        $this->assertSame($canonical, $service->transform('pages', 'body_sk', $canonical, $policy)->canonical->toHtml());
+        foreach (['<h2 id="rc-', 'href="#rc-', 'data-rc-grid="2"', '<details open', '<table>', '<th scope="col">', 'data-checked="true"', 'data-rc-embed="youtube"', 'rc-align-center', 'rc-color-a220e8'] as $part) {
+            $this->assertStringContainsString($part, $canonical);
+        }
+        foreach (['iframe', '<input', 'src='] as $part) {
+            $this->assertStringNotContainsString($part, $result->rendered->toHtml());
+        }
+        $this->assertStringNotContainsString('style=', $canonical);
+        $this->assertCount(1, $result->embeds);
+    }
+
+    public function test_unknown_safe_elements_are_review_visible_not_silently_discarded(): void
+    {
+        $result = (new RichContentService)->transform('books', 'body', '<article><p>Keep me</p></article>', new ContentPolicy);
+        $this->assertSame('<p>Keep me</p>', $result->canonical->toHtml());
+        $this->assertContains('unsupported_element', array_column($result->issues, 'code'));
+    }
+
+    public function test_compact_profiles_fail_explicitly_for_structures_they_cannot_represent(): void
+    {
+        $this->expectException(RichContentRejected::class);
+        $this->expectExceptionMessage('profile_structure');
+        (new RichContentService)->transform('translations', 'en', '<table><tr><td>Keep</td></tr></table>', new ContentPolicy);
+    }
+
+    public function test_all_limits_and_encoding_fail_without_truncation(): void
+    {
+        $cases = [
+            [new ContentPolicy(maxBytes: 64), str_repeat('a', 65), 'byte_limit'],
+            [new ContentPolicy, "\xC3\x28", 'invalid_utf8'],
+            [new ContentPolicy(maxNodes: 4), '<p>a<b>b</b>c</p>', 'node_limit'],
+            [new ContentPolicy(maxDepth: 3), '<div><div><div><p>deep</p></div></div></div>', 'depth_limit'],
+        ];
+        foreach ($cases as [$policy, $html, $code]) {
+            try {
+                (new RichContentService)->transform('books', 'body', $html, $policy);
+                $this->fail('Expected explicit rejection.');
+            } catch (RichContentRejected $failure) {
+                $this->assertSame($code, $failure->reason);
+                $this->assertStringNotContainsString($html, $failure->getMessage());
+            }
+        }
+    }
+
+    public function test_url_contexts_reject_ambiguous_authorities_without_rewriting_http_editorial_links(): void
+    {
+        $policy = new UrlPolicy;
+        foreach (['javascript:alert(1)', '//evil.invalid/x', '\\evil.invalid', 'https://user:pass@example.invalid/', 'https://example.invalid:bad/', "https://example.invalid/\n", '%252f%252fevil.invalid', '/%2e%2e/private', 'https://example.invalid\\@evil.invalid'] as $url) {
+            $this->assertNull($policy->link($url)->url, $url);
+        }
+        foreach (['http://example.invalid/a?b=c&d=e', 'mailto:editor@example.invalid', 'tel:+421123456', '#chapter', '/books/title', 'books/title'] as $url) {
+            $this->assertSame($url, $policy->link($url)->url);
+        }
+        $this->assertNull($policy->internalRoute('https://example.invalid/')->url);
+        $this->assertSame('/books/title', $policy->internalRoute('/books/title')->url);
+        $this->assertNull($policy->embed('https://www.youtube.com.evil.invalid/embed/abcdefghijk'));
+        $this->assertNull($policy->embed('http://www.youtube.com/embed/abcdefghijk'));
+        $this->assertNull($policy->embed('https://www.youtube.com/embed/abcdefghijk?autoplay=1'));
+    }
+
+    public function test_storage_reference_normalization_is_contextual_and_evidence_keeps_duplicate_identities(): void
+    {
+        foreach (['covers/Žena.jpg', '/covers/Žena.jpg', '/storage/covers/Žena.jpg'] as $path) {
+            $this->assertSame('covers/Žena.jpg', StoragePath::normalize($path));
+        }
+        foreach (['../private.jpg', '/storage/%252e%252e/private.jpg', '/storage/a%2fb.jpg', '//evil.invalid/a.jpg', 'https://example.invalid/storage/a.jpg', '/private/a.jpg', 'a.php.jpg', 'a.svg'] as $path) {
+            $this->assertNull(StoragePath::normalize($path), $path);
+        }
+        $first = new VerifiedMedia('files:1', 'covers/Žena.jpg', 'image', 'image/jpeg', 'jpg', '123', 20, 30, 'Supplied alternative');
+        $second = new VerifiedMedia('downloads:1', 'covers/Žena.jpg', 'image', 'image/jpeg', 'jpg', '123', 20, 30);
+        $policy = new ContentPolicy(verifiedMedia: [$first, $second]);
+        $resolved = (new MediaResolver($policy))->resolveBatch([
+            ['reference' => '/storage/covers/Žena.jpg', 'purpose' => 'image', 'identity' => 'files:1'],
+            ['reference' => '/storage/covers/Žena.jpg', 'purpose' => 'image', 'identity' => 'downloads:1'],
+            ['reference' => 'missing.jpg', 'purpose' => 'image', 'identity' => null],
+            ['reference' => 'covers/Žena.jpg', 'purpose' => 'image', 'identity' => 'files:999'],
+        ]);
+        $this->assertCount(4, $resolved);
+        $this->assertSame(MediaStatus::VerifiedPublic, $resolved[0]->status);
+        $this->assertSame('/storage/covers/%C5%BDena.jpg', $resolved[0]->url);
+        $this->assertSame(MediaStatus::VerifiedPublic, $resolved[1]->status);
+        $this->assertSame(MediaStatus::Unverified, $resolved[2]->status);
+        $this->assertSame(MediaStatus::Unverified, $resolved[3]->status);
+        $this->assertNotSame($resolved[0]->media->identity, $resolved[1]->media->identity);
+    }
+
+    public function test_unverified_images_never_load_and_forged_attachment_id_cannot_use_a_valid_path(): void
+    {
+        $asset = new VerifiedMedia('files:1', 'cover.jpg', 'image', 'image/jpeg', 'jpg', '20', 10, 20);
+        $policy = new ContentPolicy(verifiedMedia: [$asset]);
+        $service = new RichContentService;
+        $result = $service->transform('books', 'body', '<img src="/storage/cover.jpg" data-id="999" alt="Supplied"><img src="missing.jpg" alt=""><img src="https://remote.invalid/a.jpg" alt="Remote">', $policy);
+        $this->assertStringNotContainsString('src=', $result->rendered->toHtml());
+        $this->assertContains('media_unverified', array_column($result->issues, 'code'));
+        $this->assertContains('media_unsafe', array_column($result->issues, 'code'));
+        $trusted = $service->transform('books', 'body', '<img src="/storage/cover.jpg" data-id="1" alt="Supplied">', $policy);
+        $this->assertStringContainsString('src="/storage/cover.jpg"', $trusted->rendered->toHtml());
+        $this->assertStringContainsString('alt="Supplied"', $trusted->rendered->toHtml());
+    }
+
+    public function test_fingerprint_binds_every_output_policy_input_and_fits_manifest_limit(): void
+    {
+        $policy = new ContentPolicy;
+        $this->assertLessThanOrEqual(100, strlen($policy->fingerprint()));
+        $this->assertSame($policy->fingerprint(), (new ContentPolicy)->fingerprint());
+        $this->assertNotSame($policy->fingerprint(), (new ContentPolicy(maxDepth: 31))->fingerprint());
+        $this->assertNotSame($policy->fingerprint(), (new ContentPolicy(storageOrigins: ['https://old.example.invalid']))->fingerprint());
+        $this->assertNotSame($policy->fingerprint(), (new ContentPolicy(verifiedMedia: [new VerifiedMedia('files:1', 'cover.jpg', 'image', 'image/jpeg', 'jpg', '20')]))->fingerprint());
+    }
+
+    public function test_both_actual_legacy_grid_families_checked_lists_and_details_content_survive(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        $cases = [
+            ['<div class="grid-layout" data-cols="3" data-from-breakpoint="lg" style="--cols:repeat(3,minmax(0, 1fr))"><div class="grid-layout-col" data-col-span="2" style="--col-span:span 2 / span 2"><p>A</p></div></div>', ['data-rc-grid="3"', 'data-rc-span="2"', 'data-rc-stack="lg"']],
+            ['<div class="filament-tiptap-grid" type="asymetric-left-thirds"><div class="filament-tiptap-grid__column"><p>A</p></div><div class="filament-tiptap-grid__column"><p>B</p></div></div>', ['data-rc-grid="2"', 'data-rc-layout="asymetric-left-thirds"']],
+            ['<div class="filament-tiptap-grid-builder" data-cols="4" data-stack-at="md" style="grid-template-columns:repeat(4, 1fr)"><div class="filament-tiptap-grid-builder__column" data-col-span="2"><p>A</p></div></div>', ['data-rc-grid="4"', 'data-rc-span="2"', 'data-rc-stack="md"']],
+            ['<ul class="checked-list"><li><p>Done</p></li></ul>', ['data-type="taskList"', 'data-checked="true"', 'Done']],
+            ['<details><summary>More</summary><div data-type="detailsContent"><p>Text</p></div></details>', ['data-type="detailsContent"', 'Text']],
+        ];
+        foreach ($cases as [$html, $expected]) {
+            $result = $service->transform('books', 'body', $html, $policy);
+            foreach ($expected as $part) {
+                $this->assertStringContainsString($part, $result->canonical->toHtml());
+            }
+            $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), $policy)->canonical->toHtml());
+        }
+    }
+
+    public function test_mutation_xss_reparsing_cannot_recreate_executable_or_remote_nodes(): void
+    {
+        $payloads = [
+            '<math><mtext><table><mglyph><style><!--</style><img title="--><img src=https://evil.invalid/x onerror=alert(1)>">',
+            '<svg></p><style><g title="</style><img src=x onerror=alert(1)>">',
+            '<noscript><p title="</noscript><img src=x onerror=alert(1)>">',
+            '<table><a href="javascript:alert(1)"><tr><td><p onfocus="alert(1)" tabindex="0">Safe</p></table>',
+            '<div data-rc-embed="youtube" data-rc-id="bad"><img src="https://evil.invalid/a.jpg"></div>',
+            '<p><img src="cover.jpg" data-id="forged"></p>',
+        ];
+        $service = new RichContentService;
+        foreach ($payloads as $payload) {
+            $result = $service->transform('books', 'body', $payload, new ContentPolicy);
+            $html = $result->rendered->toHtml();
+            $document = HTMLDocument::createFromString('<!doctype html><html><body>'.$html.'</body></html>', 0, 'UTF-8');
+            foreach ($document->getElementsByTagName('*') as $element) {
+                $this->assertNotContains($element->localName, ['script', 'iframe', 'svg', 'math', 'style', 'object', 'embed', 'input']);
+                foreach ($element->attributes as $attribute) {
+                    $this->assertFalse(str_starts_with($attribute->name, 'on'));
+                    $this->assertNotContains($attribute->name, ['src', 'srcset', 'srcdoc']);
+                }
+            }
+            $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), new ContentPolicy)->canonical->toHtml());
+        }
+    }
+
+    public function test_download_links_require_purpose_matched_evidence_and_preserve_inert_canonical_intent(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy(verifiedMedia: [new VerifiedMedia('files:1', 'document.pdf', 'download', 'application/pdf', 'pdf', '123')]);
+        $html = '<p><a href="/storage/document.pdf" data-id="999">Forged</a><a href="/storage/missing.pdf">Missing</a><a href="/storage/document.pdf" data-id="1">Verified</a></p>';
+        $result = $service->transform('books', 'links', $html, $policy);
+        $this->assertCount(3, $result->assets);
+        $this->assertStringNotContainsString('href=', $result->canonical->toHtml());
+        $this->assertSame(1, substr_count($result->rendered->toHtml(), 'href='));
+        $this->assertStringContainsString('href="/storage/document.pdf">Verified</a>', $result->rendered->toHtml());
+        $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'links', $result->canonical->toHtml(), $policy)->canonical->toHtml());
+        $this->assertStringContainsString('Forged', $result->rendered->toHtml());
+        $this->assertStringContainsString('Missing', $result->rendered->toHtml());
+    }
+
+    public function test_render_regenerates_bounded_formatting_but_never_source_css(): void
+    {
+        $result = (new RichContentService)->transform('books', 'body', '<p style="color:#a220e8;text-align:center;position:fixed;z-index:9999;background:url(https://evil.invalid)">Text</p>', new ContentPolicy);
+        $this->assertStringNotContainsString('style=', $result->canonical->toHtml());
+        $this->assertStringContainsString('color:#a220e8', $result->rendered->toHtml());
+        $this->assertStringContainsString('text-align:center', $result->rendered->toHtml());
+        $this->assertStringNotContainsString('position', $result->rendered->toHtml());
+        $this->assertStringNotContainsString('url(', $result->rendered->toHtml());
+    }
+}
