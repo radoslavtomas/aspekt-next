@@ -11,7 +11,7 @@
         "lint": "eslint .",
         "test": "vitest run",
         "test:browser": "npm run build:browser-assurance && npm run test:editor && playwright test",
-        "test:editor": "node tests/Editor/runtime.mjs",
+        "test:editor": "node tests/Editor/runtime.mjs && node tests/Editor/filament-runtime.mjs",
         "build:browser-assurance": "vite build --mode browser-assurance && vite build --ssr --mode browser-assurance"
     },
     "devDependencies": {
