@@ -29,7 +29,8 @@ final readonly class VerifiedMedia
             || ($purpose === 'image' && ! str_starts_with($detectedMime, 'image/'))
             || ($purpose === 'audio' && $detectedMime !== 'audio/mpeg')
             || ($purpose === 'video' && $detectedMime !== 'video/mp4')
-            || ! preg_match('/^[1-9][0-9]{0,14}$/D', $bytes)
+            || ! preg_match('/^[1-9][0-9]{0,19}$/D', $bytes)
+            || (strlen($bytes) === 20 && strcmp($bytes, '18446744073709551615') > 0)
             || ($width !== null && ($width < 1 || $width > 16000))
             || ($height !== null && ($height < 1 || $height > 16000))
             || ($alternativeText !== null && (! mb_check_encoding($alternativeText, 'UTF-8') || strlen($alternativeText) > 1000))) {

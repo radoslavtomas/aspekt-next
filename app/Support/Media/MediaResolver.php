@@ -14,6 +14,15 @@ final readonly class MediaResolver
      */
     public function resolveBatch(array $references): array
     {
+        if (count($references) > $this->policy->maxNodes) {
+            throw new \InvalidArgumentException('media_reference_limit');
+        }
+        $byIdentity = [];
+        $byPath = [];
+        foreach ($this->policy->verifiedMedia as $asset) {
+            $byIdentity[$asset->identity] = $asset;
+            $byPath[$asset->purpose.'|'.$asset->key][] = $asset;
+        }
         $resolved = [];
         foreach ($references as $reference) {
             $key = StoragePath::normalize($reference['reference'], $this->policy->storageOrigins);
@@ -27,8 +36,12 @@ final readonly class MediaResolver
 
                 continue;
             }
-            $matches = array_values(array_filter($this->policy->verifiedMedia, static fn (VerifiedMedia $asset): bool => $asset->key === $key
-                && $asset->purpose === $reference['purpose'] && ($reference['identity'] === null || $asset->identity === $reference['identity'])));
+            if ($reference['identity'] === null) {
+                $matches = $byPath[$reference['purpose'].'|'.$key] ?? [];
+            } else {
+                $asset = $byIdentity[$reference['identity']] ?? null;
+                $matches = $asset !== null && $asset->key === $key && $asset->purpose === $reference['purpose'] ? [$asset] : [];
+            }
             if (count($matches) !== 1) {
                 $resolved[] = new MediaResolution(in_array($key, $this->policy->missingKeys, true) ? MediaStatus::Missing : MediaStatus::Unverified);
 

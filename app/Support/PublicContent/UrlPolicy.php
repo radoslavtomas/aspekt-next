@@ -2,12 +2,22 @@
 
 namespace App\Support\PublicContent;
 
+use App\Support\Media\StoragePath;
 use App\Support\RichContent\EmbedDescriptor;
 
 /** No network, redirects, origin inference or storage semantics in editorial links. */
 final readonly class UrlPolicy
 {
-    public const VERSION = 'url-v1';
+    public const VERSION = 'url-v2';
+
+    /** Editorial public transport cannot grant public-media authorization.
+     * @param  list<string>  $storageOrigins
+     */
+    public function publicLink(string $url, array $storageOrigins = []): UrlDecision
+    {
+        return StoragePath::isReference($url, $storageOrigins)
+            ? new UrlDecision(null, 'media_evidence_required') : $this->link($url);
+    }
 
     public function link(string $url): UrlDecision
     {
@@ -65,7 +75,7 @@ final readonly class UrlPolicy
 
     public function internalRoute(string $url): UrlDecision
     {
-        $decision = $this->link($url);
+        $decision = $this->publicLink($url);
 
         return $decision->url !== null && str_starts_with($url, '/') && ! str_starts_with($url, '//')
             ? $decision : new UrlDecision(null, 'unsafe_internal_route');
