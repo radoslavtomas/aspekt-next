@@ -5,6 +5,7 @@ namespace App\Filament\RichContent;
 use App\Support\RichContent\ContentPolicy;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\FileAttachmentProviders\Contracts\FileAttachmentProvider;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use LogicException;
 use Tiptap\Editor;
 
@@ -72,6 +73,26 @@ final class CanonicalRichEditor extends RichEditor
     }
 
     public function getFileAttachmentUrl(mixed $file): ?string
+    {
+        return null;
+    }
+
+    public function hasFileAttachments(?bool $default = null): bool
+    {
+        return false;
+    }
+
+    public function getUploadedFileAttachmentTemporaryUrl(TemporaryUploadedFile|string|null $attachment = null): ?string
+    {
+        return null;
+    }
+
+    public function saveUploadedFileAttachmentAndGetUrl(): ?string
+    {
+        return null;
+    }
+
+    public function saveUploadedFileAttachment(TemporaryUploadedFile $file): mixed
     {
         return null;
     }
