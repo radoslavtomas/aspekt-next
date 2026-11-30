@@ -13,6 +13,17 @@ final readonly class ContentPolicy implements \JsonSerializable
 {
     use DoesNotSerialize;
 
+    /** @var array<string, VerifiedMedia> */
+    private array $evidenceByIdentity;
+
+    /** @var array<string, list<VerifiedMedia>> */
+    private array $evidenceByPath;
+
+    /** @var array<string, true> */
+    private array $missingKeySet;
+
+    private string $cachedFingerprint;
+
     /** @param list<string> $storageOrigins
      * @param  list<VerifiedMedia>  $verifiedMedia
      * @param  list<string>  $missingKeys  Explicit caller-supplied missing evidence, never inferred from a scan.
@@ -44,25 +55,65 @@ final readonly class ContentPolicy implements \JsonSerializable
             }
         }
         $identities = [];
+        $paths = [];
+        $verifiedKeys = [];
         foreach ($verifiedMedia as $asset) {
             if (isset($identities[$asset->identity])) {
                 throw new \InvalidArgumentException('invalid_media_evidence');
             }
-            $identities[$asset->identity] = true;
+            $identities[$asset->identity] = $asset;
+            $paths[$asset->purpose.'|'.$asset->key][] = $asset;
+            $verifiedKeys[$asset->key] = true;
         }
+        $missing = [];
         foreach ($missingKeys as $key) {
             if (StoragePath::normalize($key) !== $key) {
                 throw new \InvalidArgumentException('invalid_missing_evidence');
             }
-            foreach ($verifiedMedia as $asset) {
-                if ($asset->key === $key) {
-                    throw new \InvalidArgumentException('contradictory_media_evidence');
-                }
+            if (isset($verifiedKeys[$key])) {
+                throw new \InvalidArgumentException('contradictory_media_evidence');
             }
+            $missing[$key] = true;
         }
+        $this->evidenceByIdentity = $identities;
+        $this->evidenceByPath = $paths;
+        $this->missingKeySet = $missing;
+        $this->cachedFingerprint = $this->calculateFingerprint();
+    }
+
+    public function withRenderLocale(Locale $locale): self
+    {
+        return $locale === $this->renderLocale ? $this : new self(
+            $this->maxBytes, $this->maxNodes, $this->maxDepth, $this->maxAttributes,
+            $this->maxTableCells, $this->maxGridColumns, $this->storageOrigins,
+            $this->verifiedMedia, $this->missingKeys, $locale,
+        );
+    }
+
+    /** Duplicate path identities deliberately require explicit identity evidence. */
+    public function verifiedReference(string $key, string $purpose, ?string $identity): ?VerifiedMedia
+    {
+        if ($identity !== null) {
+            $asset = $this->evidenceByIdentity[$identity] ?? null;
+
+            return $asset !== null && $asset->key === $key && $asset->purpose === $purpose ? $asset : null;
+        }
+        $matches = $this->evidenceByPath[$purpose.'|'.$key] ?? [];
+
+        return count($matches) === 1 ? $matches[0] : null;
+    }
+
+    public function isMissing(string $key): bool
+    {
+        return isset($this->missingKeySet[$key]);
     }
 
     public function fingerprint(): string
+    {
+        return $this->cachedFingerprint;
+    }
+
+    private function calculateFingerprint(): string
     {
         $evidence = array_map(static fn (VerifiedMedia $asset): array => get_object_vars($asset), $this->verifiedMedia);
         usort($evidence, static fn (array $a, array $b): int => strcmp($a['identity'], $b['identity']));
