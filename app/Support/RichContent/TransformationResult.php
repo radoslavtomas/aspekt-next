@@ -4,8 +4,10 @@ namespace App\Support\RichContent;
 
 use App\Support\Media\MediaResolution;
 
-final readonly class TransformationResult
+final readonly class TransformationResult implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     /** @param list<ReviewIssue> $issues
      * @param  list<array{reference: string, purpose: string, identity: ?string}>  $assets
      * @param  list<EmbedDescriptor>  $embeds

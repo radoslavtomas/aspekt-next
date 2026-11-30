@@ -3,8 +3,10 @@
 namespace App\Support\RichContent;
 
 /** Storage/editor value. Deliberately not Htmlable: canonical metadata is not a public rendering contract. */
-final readonly class CanonicalHtml
+final readonly class CanonicalHtml implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     private function __construct(private string $html) {}
 
     public function toHtml(): string

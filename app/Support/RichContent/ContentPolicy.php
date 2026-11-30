@@ -9,8 +9,10 @@ use App\Support\Media\VerifiedMedia;
 use App\Support\PublicContent\UrlPolicy;
 use Composer\InstalledVersions;
 
-final readonly class ContentPolicy
+final readonly class ContentPolicy implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     /** @param list<string> $storageOrigins
      * @param  list<VerifiedMedia>  $verifiedMedia
      * @param  list<string>  $missingKeys  Explicit caller-supplied missing evidence, never inferred from a scan.

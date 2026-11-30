@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Enums\Locale;
 use App\Support\LegacyImport\Registry;
+use App\Support\Media\MediaResolution;
 use App\Support\Media\MediaResolver;
 use App\Support\Media\MediaStatus;
 use App\Support\Media\StoragePath;
@@ -354,5 +355,45 @@ final class RichContentPolicyTest extends TestCase
         }
         $this->assertStringContainsString('href="https://editorial.invalid/storage/document.pdf"',
             $service->transform('books', 'links', '<a href="https://editorial.invalid/storage/document.pdf">Editorial link</a>', $policy)->rendered->toHtml());
+    }
+
+    public function test_canonical_looking_anchor_collision_allocates_unique_ids_without_retargeting_or_churn(): void
+    {
+        $service = new RichContentService;
+        $policy = new ContentPolicy;
+        $html = '<h2 id="chapter">First</h2><h2 id="rc-667b9327cc0b3ab6">Second</h2><a href="#chapter">Jump</a><a href="#rc-667b9327cc0b3ab6">Second jump</a><h2 id="chapter">Duplicate source ID</h2>';
+        $result = $service->transform('books', 'body', $html, $policy);
+        $document = HTMLDocument::createFromString('<!doctype html><html><body>'.$result->canonical->toHtml().'</body></html>', 0, 'UTF-8');
+        $headings = $document->getElementsByTagName('h2');
+        $links = $document->getElementsByTagName('a');
+        $first = $headings[0]->getAttribute('id');
+        $second = $headings[1]->getAttribute('id');
+        $this->assertNotSame($first, $second);
+        $this->assertSame('#'.$first, $links[0]->getAttribute('href'));
+        $this->assertSame('#'.$second, $links[1]->getAttribute('href'));
+        $this->assertFalse($headings[2]->hasAttribute('id'));
+        $this->assertContains('duplicate_anchor', array_column($result->issues, 'code'));
+        $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), $policy)->canonical->toHtml());
+    }
+
+    public function test_private_evidence_policy_and_transformation_types_do_not_serialize_as_public_props(): void
+    {
+        $evidence = new VerifiedMedia('files:1', 'private-looking-safe.jpg', 'image', 'image/jpeg', 'jpg', '20');
+        $policy = new ContentPolicy(verifiedMedia: [$evidence]);
+        $resolution = (new MediaResolver($policy))->resolveBatch([['reference' => $evidence->key, 'purpose' => 'image', 'identity' => $evidence->identity]])[0];
+        $result = (new RichContentService)->transform('books', 'body', '<img src="private-looking-safe.jpg" data-id="1" alt="Supplied">', $policy);
+        foreach ([$evidence, $policy, $resolution, $result, $result->canonical, $result->rendered] as $private) {
+            $this->assertSame('[]', json_encode($private, JSON_THROW_ON_ERROR));
+        }
+        $this->assertSame(['html', 'policy'], array_keys($result->rendered->publicValue()));
+        $this->assertSame('/storage/private-looking-safe.jpg', $resolution->publicValue()['url']);
+        foreach (['javascript:alert(1)', '/storage/different.jpg', 'https://private.invalid/file.jpg'] as $url) {
+            try {
+                new MediaResolution(MediaStatus::VerifiedPublic, $url, $evidence);
+                $this->fail('Arbitrary public media URL accepted.');
+            } catch (\InvalidArgumentException $failure) {
+                $this->assertSame('invalid_public_media_resolution', $failure->getMessage());
+            }
+        }
     }
 }

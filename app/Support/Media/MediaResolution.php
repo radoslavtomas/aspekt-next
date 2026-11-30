@@ -2,8 +2,12 @@
 
 namespace App\Support\Media;
 
-final readonly class MediaResolution
+use App\Support\RichContent\DoesNotSerialize;
+
+final readonly class MediaResolution implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     public function __construct(
         public MediaStatus $status,
         public ?string $url = null,
