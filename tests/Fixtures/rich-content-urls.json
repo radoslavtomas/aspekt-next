@@ -1,0 +1,469 @@
+{
+    "schema": "rcm-url-fixtures-v1",
+    "cases": [
+        {
+            "input": "http://editorial.invalid/article?a=b&c=d",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "http://editorial.invalid/article?a=b&c=d",
+            "publicLink": "http://editorial.invalid/article?a=b&c=d",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://editorial.invalid/article",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://editorial.invalid/article",
+            "publicLink": "https://editorial.invalid/article",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "mailto:editor@example.invalid",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "mailto:editor@example.invalid",
+            "publicLink": "mailto:editor@example.invalid",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "tel:+421123456",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "tel:+421123456",
+            "publicLink": "tel:+421123456",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "#chapter",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "#chapter",
+            "publicLink": "#chapter",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/books/title",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/books/title",
+            "publicLink": "/books/title",
+            "internalRoute": "/books/title",
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "books/title",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "books/title",
+            "publicLink": "books/title",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "javascript:alert(1)",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "data:text/html,test",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "//remote.invalid/a",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "\\remote.invalid/a",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://user:pass@remote.invalid/a",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://remote.invalid:bad/a",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://remote.invalid/%0a",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/%2e%2e/private",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "%252f%252fremote.invalid",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/storage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/storage/document.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": "document.pdf",
+            "embed": null
+        },
+        {
+            "input": "storage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "storage/document.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/%73torage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/%73torage/document.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/storage%2fdocument.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/storage%2fdocument.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/%2573torage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/%2573torage/document.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://old.example.invalid/storage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://old.example.invalid/storage/document.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": "document.pdf",
+            "embed": null
+        },
+        {
+            "input": "https://OLD.EXAMPLE.INVALID/storage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://OLD.EXAMPLE.INVALID/storage/document.pdf",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://editorial.invalid/storage/document.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://editorial.invalid/storage/document.pdf",
+            "publicLink": "https://editorial.invalid/storage/document.pdf",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/storage/covers/Žena%20kniha.jpg",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": "covers/Žena kniha.jpg",
+            "embed": null
+        },
+        {
+            "input": "covers/Žena kniha.jpg",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": null,
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": "covers/Žena kniha.jpg",
+            "embed": null
+        },
+        {
+            "input": "/storage/a%2fb.jpg",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/storage/a%2fb.jpg",
+            "publicLink": null,
+            "internalRoute": null,
+            "storageReference": true,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "/private/file.pdf",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "/private/file.pdf",
+            "publicLink": "/private/file.pdf",
+            "internalRoute": "/private/file.pdf",
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "unsafe.svg",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "unsafe.svg",
+            "publicLink": "unsafe.svg",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://www.youtube.com/embed/abcdefghijk",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://www.youtube.com/embed/abcdefghijk",
+            "publicLink": "https://www.youtube.com/embed/abcdefghijk",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": {
+                "provider": "youtube",
+                "id": "abcdefghijk",
+                "url": "https://www.youtube.com/watch?v=abcdefghijk"
+            }
+        },
+        {
+            "input": "https://www.youtube.com/watch?v=abcdefghijk",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://www.youtube.com/watch?v=abcdefghijk",
+            "publicLink": "https://www.youtube.com/watch?v=abcdefghijk",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": {
+                "provider": "youtube",
+                "id": "abcdefghijk",
+                "url": "https://www.youtube.com/watch?v=abcdefghijk"
+            }
+        },
+        {
+            "input": "https://youtu.be/abcdefghijk",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://youtu.be/abcdefghijk",
+            "publicLink": "https://youtu.be/abcdefghijk",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": {
+                "provider": "youtube",
+                "id": "abcdefghijk",
+                "url": "https://www.youtube.com/watch?v=abcdefghijk"
+            }
+        },
+        {
+            "input": "https://www.youtube.com.evil.invalid/embed/abcdefghijk",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://www.youtube.com.evil.invalid/embed/abcdefghijk",
+            "publicLink": "https://www.youtube.com.evil.invalid/embed/abcdefghijk",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "http://www.youtube.com/embed/abcdefghijk",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "http://www.youtube.com/embed/abcdefghijk",
+            "publicLink": "http://www.youtube.com/embed/abcdefghijk",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://www.youtube.com/embed/abcdefghijk?autoplay=1",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://www.youtube.com/embed/abcdefghijk?autoplay=1",
+            "publicLink": "https://www.youtube.com/embed/abcdefghijk?autoplay=1",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": null
+        },
+        {
+            "input": "https://player.vimeo.com/video/12345",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://player.vimeo.com/video/12345",
+            "publicLink": "https://player.vimeo.com/video/12345",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": {
+                "provider": "vimeo",
+                "id": "12345",
+                "url": "https://vimeo.com/12345"
+            }
+        },
+        {
+            "input": "https://vimeo.com/12345",
+            "storageOrigins": [
+                "https://old.example.invalid"
+            ],
+            "link": "https://vimeo.com/12345",
+            "publicLink": "https://vimeo.com/12345",
+            "internalRoute": null,
+            "storageReference": false,
+            "storageKey": null,
+            "embed": {
+                "provider": "vimeo",
+                "id": "12345",
+                "url": "https://vimeo.com/12345"
+            }
+        }
+    ]
+}
