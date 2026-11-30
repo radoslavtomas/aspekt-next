@@ -121,12 +121,12 @@ final class PublicContentBoundaryTest extends TestCase
     public function test_editorial_links_cannot_certify_storage_and_retailers_are_explicit(): void
     {
         foreach (['/storage/files/a.pdf', '/%73torage/files/a.pdf', 'javascript:alert(1)', '//example.test/file'] as $url) {
-            $this->assertNull(PublicLink::editorial('Synthetic', $url), $url);
+            $this->assertNull(PublicLink::editorial('Synthetic', $url, new ContentPolicy), $url);
         }
-        $link = PublicLink::editorial('Supplied label', 'https://example.test/book');
+        $link = PublicLink::editorial('Supplied label', 'https://example.test/book', new ContentPolicy);
         $this->assertSame(['label' => 'Supplied label', 'url' => 'https://example.test/book', 'external' => true], $link->toArray());
-        $this->assertSame([], RetailerLinks::fromStored(null)->links());
-        $this->assertSame($link->toArray(), RetailerLinks::fromStored('[{"eshop_name":"Supplied label","link":"https://example.test/book"}]')->links()[0]->toArray());
+        $this->assertSame([], RetailerLinks::fromStored(null, new ContentPolicy)->links());
+        $this->assertSame($link->toArray(), RetailerLinks::fromStored('[{"eshop_name":"Supplied label","link":"https://example.test/book"}]', new ContentPolicy)->links()[0]->toArray());
     }
 
     public function test_request_ui_locale_controls_task_labels_not_content_language(): void
@@ -147,5 +147,35 @@ final class PublicContentBoundaryTest extends TestCase
             $this->book(slug: $slug);
         }
         $this->assertSame('ambiguous', $this->resolver()->detail($this->lookup('SYNTHETIC'))->status->value);
+    }
+
+    public function test_current_media_origins_fence_retailer_links_through_the_real_detail_resolver(): void
+    {
+        $this->book();
+        $origins = new ContentPolicy(storageOrigins: ['https://old.example.invalid']);
+        $items = [
+            ['eshop_name' => 'Blocked exact', 'link' => 'https://old.example.invalid/storage/unverified.pdf'],
+            ['eshop_name' => 'Blocked case', 'link' => 'https://OLD.example.invalid/storage/unverified.pdf'],
+            ['eshop_name' => 'Blocked encoded', 'link' => 'https://old.example.invalid/%73torage/unverified.pdf'],
+            ['eshop_name' => 'Ordinary editorial host', 'link' => 'https://unrelated.example.invalid/storage/editorial.pdf'],
+        ];
+        $stored = json_encode($items, JSON_THROW_ON_ERROR);
+        DB::table('books')->update(['eshop_links' => $stored]);
+        $data = $this->resolver(policy: $origins)->detail($this->lookup())->content->toArray();
+        $this->assertSame([['label' => 'Ordinary editorial host', 'url' => 'https://unrelated.example.invalid/storage/editorial.pdf', 'external' => true]], $data['retailerLinks']);
+        $this->assertSame(3, RetailerLinks::fromStored($stored, $origins)->rejectedCount());
+        foreach (array_slice($items, 0, 3) as $item) {
+            $this->assertNull(PublicLink::editorial($item['eshop_name'], $item['link'], $origins));
+        }
+    }
+
+    public function test_invisible_canonical_record_at_alias_source_never_redirects(): void
+    {
+        $this->book();
+        $this->book(false, 'old');
+        $query = $this->resolver([new ContentAlias(ContentKind::Book, 'catalog', 'old', 'visible')]);
+        $result = $query->detail($this->lookup('old'));
+        $this->assertSame('ambiguous', $result->status->value);
+        $this->assertNull($result->redirect);
     }
 }
