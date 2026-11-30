@@ -12,9 +12,6 @@ final readonly class PageLocalePolicy
 
     public function select(PageDetail $page): PageLanguageSelection
     {
-        $data = $page->toArray();
-        $suffix = $this->locale === Locale::Slovak ? 'Sk' : 'En';
-
-        return new PageLanguageSelection($data['name'.$suffix], $data['body'.$suffix]);
+        return PageLanguageSelection::fromPage($page, $this->locale);
     }
 }

@@ -84,6 +84,17 @@ final readonly class ApprovedRecord
         if ($alias === null) {
             return new Resolution(ResolutionStatus::NotFound);
         }
+        // An alias cannot repurpose any stored canonical key, including hidden rows.
+        $source = $db->table($lookup->kind->value)->where($key, $lookup->slug);
+        if ($lookup->kind === ContentKind::Blog) {
+            $source->where('blog_type_id', $binding->navigationId);
+        }
+        if ($lookup->kind === ContentKind::Person) {
+            $source->where('type_id', $lookup->personType);
+        }
+        if ($source->exists()) {
+            return new Resolution(ResolutionStatus::Ambiguous);
+        }
         $target = $lookup->withSlug($alias->to);
         if ($targets->alias($target) !== null) {
             return new Resolution(ResolutionStatus::Unconfigured);
@@ -262,7 +273,7 @@ final readonly class ApprovedRecord
             ContentKind::Book => ['editors' => $r->editors, 'translation' => $r->translation, 'body' => $this->rich('body'),
                 'sample' => $this->rich('sample'), 'links' => $this->rich('links'), 'commonPriceCents' => Decimal::nullable($r->common_price),
                 'pages' => $r->pages === null ? null : Decimal::integer($r->pages), 'isbn' => $r->isbn,
-                'retailerLinks' => array_map(static fn (PublicLink $link): array => $link->toArray(), RetailerLinks::fromStored($r->eshop_links)->links()),
+                'retailerLinks' => array_map(static fn (PublicLink $link): array => $link->toArray(), RetailerLinks::fromStored($r->eshop_links, $this->policy)->links()),
                 'files' => $this->media($this->files, 'file'), 'downloads' => $this->media($this->downloads, 'download')],
             ContentKind::Blog => ['authorsCite' => $r->authors_cite, 'body' => $this->rich('body'), 'links' => $this->rich('links'),
                 'files' => $this->media($this->files, 'file'), 'downloads' => $this->media($this->downloads, 'download')],

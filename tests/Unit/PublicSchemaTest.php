@@ -7,6 +7,7 @@ use App\Data\PublicContent\ContractSchema;
 use App\Data\PublicContent\RichValue;
 use App\Support\PublicContent\ApprovedRecord;
 use App\Support\PublicContent\Decimal;
+use App\Support\PublicContent\PageLanguageSelection;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
@@ -72,6 +73,7 @@ final class PublicSchemaTest extends TestCase
         $reflection = new ReflectionClass(ApprovedRecord::class);
         $this->assertTrue($reflection->isFinal());
         $this->assertTrue($reflection->getConstructor()->isPrivate());
+        $this->assertTrue((new ReflectionClass(PageLanguageSelection::class))->getConstructor()->isPrivate());
         foreach ([BookDetail::class, RichValue::class] as $class) {
             try {
                 new $class(['html' => '<script>unsafe()</script>', 'policy' => 'rcm1-'.str_repeat('0', 64)]);

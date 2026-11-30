@@ -3,6 +3,7 @@
 namespace App\Support\PublicContent;
 
 use App\Data\PublicContent\PublicLink;
+use App\Support\RichContent\ContentPolicy;
 use JsonException;
 use stdClass;
 
@@ -14,7 +15,7 @@ final readonly class RetailerLinks
     /** @param list<PublicLink> $links */
     private function __construct(private array $links, private int $rejectedCount) {}
 
-    public static function fromStored(?string $json): self
+    public static function fromStored(?string $json, ContentPolicy $policy): self
     {
         if ($json === null || $json === '') {
             return new self([], 0);
@@ -38,7 +39,7 @@ final readonly class RetailerLinks
 
                 continue;
             }
-            $link = PublicLink::editorial($item->eshop_name, $item->link);
+            $link = PublicLink::editorial($item->eshop_name, $item->link, $policy);
             if ($link === null) {
                 $rejected++;
 
