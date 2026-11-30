@@ -134,6 +134,7 @@ test('execution negative control proves script and handler canaries are not hidd
 })
 
 test('real Filament editor keyboard edit persists through reload save and real Inertia SSR hydration', async ({ page, context }) => {
+    const expectedPre = '\n'.repeat(9) + 'synthetic code'
     const remote = await observeNetwork(context)
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
@@ -142,6 +143,7 @@ test('real Filament editor keyboard edit persists through reload save and real I
     await expect(editor).toBeVisible()
     await readyEditor(page)
     await expect(editor.locator('strong')).toHaveText('retained bold')
+    expect(await editor.locator('pre').textContent()).toBe(expectedPre)
     await expect(editor.locator('iframe, img:not(.ProseMirror-separator), script, [src]')).toHaveCount(0)
     await editor.locator('p').filter({ hasText: 'Safe survivor' }).click()
     await page.keyboard.press('End')
@@ -151,13 +153,16 @@ test('real Filament editor keyboard edit persists through reload save and real I
     await page.reload()
     await readyEditor(page)
     await expect(editor).toContainText('Browser keyboard edit')
+    expect(await editor.locator('pre').textContent()).toBe(expectedPre)
     await page.getByRole('button', { name: 'Reload persisted content' }).click()
     await expect(editor).toContainText('Browser keyboard edit')
+    expect(await editor.locator('pre').textContent()).toBe(expectedPre)
     await save(page, 2)
     await page.getByRole('link', { name: 'Render persisted content', exact: true }).click()
     await expect(page.locator('#app')).toHaveAttribute('data-hydrated', 'true')
     await expect(page.locator('#assurance-rich')).toContainText('Browser keyboard edit')
     await expect(page.locator('#assurance-rich strong')).toHaveText('retained bold')
+    expect(await page.locator('#assurance-rich pre').textContent()).toBe(expectedPre)
     await expect(page.locator('#assurance-rich table caption')).toHaveText('Synthetic table')
     await expect(page.locator('#assurance-rich thead th[scope="col"]')).toHaveCount(2)
     await expect(page.locator('#assurance-rich tbody td')).toHaveText(['Cell one', 'Cell two'])
