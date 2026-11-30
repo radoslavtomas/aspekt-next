@@ -108,10 +108,20 @@ final class RichContentBrowserHarness extends RichContentEditorHarness
     private static function stored(): string
     {
         if (! session()->has(self::SESSION.'.html')) {
-            $source = self::fixture();
+            $case = request()->query('case');
+            $case = is_string($case) ? $case : '';
+            $payloads = [
+                'mutation-math' => '<math><mtext><table><mglyph><style><!--</style><img title="--><img src=https://attacker.invalid/math onerror=window.assurancePayloadExecuted=1>">',
+                'mutation-noscript' => '<noscript><p title="</noscript><img src=https://attacker.invalid/noscript onerror=window.assurancePayloadExecuted=1>">',
+                'mutation-table' => '<table><a href="java&#x09;script:window.assurancePayloadExecuted=1"><tr><td onfocus="window.assurancePayloadExecuted=1" tabindex="0">Synthetic table survivor</table>',
+                'mutation-css' => '<p style="background:u\\72l(https://attacker.invalid/css);position:fixed;inset:0;z-index:9999">Synthetic CSS survivor</p>',
+                'mutation-embed' => '<div data-rc-embed="youtube" data-rc-id="abcdefghijk"><a href="https://www.youtube.com/watch?v=abcdefghijk"><img src="https://attacker.invalid/embed" onerror="window.assurancePayloadExecuted=1"></a></div>',
+                'mutation-storage' => '<a href="/%2573torage/document.pdf">Synthetic unverified download</a>',
+            ];
+            $source = isset($payloads[$case]) ? '<p>Independent mutation survivor</p>'.$payloads[$case] : self::fixture();
             // The fixed hostile case simulates an old/direct database edit:
             // read boundaries must sanitize it; no raw value enters public props.
-            $html = request()->query('case') === 'hostile'
+            $html = $case === 'hostile' || isset($payloads[$case])
                 ? $source
                 : (new RichContentService)->transform('pages', 'body_sk', $source, new ContentPolicy)->canonical->toHtml();
             session()->put(self::SESSION.'.html', $html);
