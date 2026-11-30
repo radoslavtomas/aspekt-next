@@ -2,9 +2,13 @@
 
 namespace App\Support\Media;
 
+use App\Support\RichContent\DoesNotSerialize;
+
 /** Trusted caller-supplied verification evidence, NOT a verifier of legacy metadata. */
-final readonly class VerifiedMedia
+final readonly class VerifiedMedia implements \JsonSerializable
 {
+    use DoesNotSerialize;
+
     public const FORMATS = [
         'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
         'gif' => 'image/gif', 'webp' => 'image/webp', 'avif' => 'image/avif',
