@@ -31,6 +31,8 @@ use stdClass;
  */
 final readonly class ApprovedRecord
 {
+    public const MAX_ATTACHMENTS = 100;
+
     /** @param list<array<string, mixed>> $files
      * @param  list<array<string, mixed>>  $downloads
      */
@@ -63,6 +65,9 @@ final readonly class ApprovedRecord
             }
             try {
                 $row = $rows->first();
+                if (isset($row->canonical_collision)) {
+                    return new Resolution(ResolutionStatus::Ambiguous);
+                }
                 $files = [];
                 $downloads = [];
                 if (in_array($lookup->kind, [ContentKind::Book, ContentKind::Blog], true)) {
@@ -137,6 +142,18 @@ final readonly class ApprovedRecord
             $query->whereIn('page_key', $binding->pageKeys);
         } else {
             $query->where('published', true)->whereIn('language', $lookup->languages);
+            // Canonical URL namespaces do not change with visibility, locale or category.
+            // Keep native database equality/collation; never choose a first colliding row.
+            $collision = $db->table($table.' as collision')->select('collision.id')
+                ->whereColumn('collision.slug', $table.'.slug')
+                ->whereColumn('collision.id', '<>', $table.'.id')->limit(1);
+            if ($lookup->kind === ContentKind::Blog) {
+                $collision->where('collision.blog_type_id', $binding->navigationId);
+            }
+            if ($lookup->kind === ContentKind::Person) {
+                $collision->where('collision.type_id', $lookup->personType);
+            }
+            $query->selectSub($collision, 'canonical_collision');
         }
         if ($lookup->kind === ContentKind::Book || $lookup->kind === ContentKind::Blog) {
             $schedule = $lookup->kind === ContentKind::Book ? 'published_at' : 'publish_at';
@@ -189,10 +206,14 @@ final readonly class ApprovedRecord
         $owner = $kind === ContentKind::Book ? 'book' : 'blog';
         $table = $relation === 'file' ? 'files' : 'downloads';
 
-        return $db->table($table)->select([$table.'.id', $table.'.filename', $table.'.filepath'])
+        $rows = $db->table($table)->select([$table.'.id', $table.'.filename', $table.'.filepath'])
             ->join($owner.'_'.$relation, $owner.'_'.$relation.'.'.$relation.'_id', '=', $table.'.id')
-            ->where($owner.'_'.$relation.'.'.$owner.'_id', $id)->orderBy($table.'.id')->get()
-            ->map(static fn (stdClass $row): array => ['id' => Decimal::value($row->id, true), 'filename' => $row->filename, 'filepath' => $row->filepath])->all();
+            ->where($owner.'_'.$relation.'.'.$owner.'_id', $id)->orderBy($table.'.id')->limit(self::MAX_ATTACHMENTS + 1)->get();
+        if ($rows->count() > self::MAX_ATTACHMENTS) {
+            throw new \InvalidArgumentException('public_attachment_budget_exceeded');
+        }
+
+        return $rows->map(static fn (stdClass $row): array => ['id' => Decimal::value($row->id, true), 'filename' => $row->filename, 'filepath' => $row->filepath])->all();
     }
 
     private function dto(): EntityData
@@ -224,7 +245,7 @@ final readonly class ApprovedRecord
         if ($expected !== ContentKind::Person) {
             $data['subtitle'] = $r->subtitle;
         }
-        $data += ['url' => $this->binding->url($r->slug), 'language' => $r->language, 'teaser' => $this->rich('teaser'),
+        $data += ['url' => isset($r->canonical_collision) ? null : $this->binding->url($r->slug), 'language' => $r->language, 'teaser' => $this->rich('teaser'),
             'image' => $this->image(match ($expected) {
                 ContentKind::Book => $r->cover, ContentKind::Person => $r->avatar, default => $r->feature_img,
             })];

@@ -26,7 +26,10 @@ final readonly class ApprovedTaxonomy
         }
         $categories = $db->table('categories')->select(['id', 'name_sk', 'name_en', 'url', 'position', 'is_dynamic'])
             ->where('navigation_id', $binding->navigationId)->where('active', true)
-            ->orderBy('position')->orderBy('id')->limit(500)->get()->all();
+            ->orderBy('position')->orderBy('id')->limit(501)->get()->all();
+        if (count($categories) > 500) {
+            return null;
+        }
 
         return new Navigation(new self($rows->first(), $categories, $binding));
     }
