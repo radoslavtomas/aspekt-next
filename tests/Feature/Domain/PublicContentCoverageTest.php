@@ -5,6 +5,7 @@ namespace Tests\Feature\Domain;
 use App\Data\PublicContent\ContractSchema;
 use App\Enums\Locale;
 use App\Models\Book;
+use App\Support\Media\VerifiedMedia;
 use App\Support\PublicContent\CategorySelection;
 use App\Support\PublicContent\ContentKind;
 use App\Support\PublicContent\Lookup;
@@ -98,5 +99,33 @@ final class PublicContentCoverageTest extends TestCase
         $this->assertSame('not_found', $result->status->value);
         $this->assertNull($result->content);
         $this->assertSame('[]', json_encode($result, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_large_synthetic_policy_preserves_null_fields_and_request_locale_isolation(): void
+    {
+        $verified = [];
+        $missing = [];
+        foreach (range(1, 2500) as $id) {
+            $verified[] = new VerifiedMedia('files:'.$id, 'files/verified-'.$id.'.pdf', 'download', 'application/pdf', 'pdf', '1');
+            $missing[] = 'files/missing-'.$id.'.pdf';
+        }
+        $policy = new ContentPolicy(verifiedMedia: $verified, missingKeys: $missing, renderLocale: Locale::Slovak);
+        foreach (range(1, 10) as $id) {
+            DB::table('books')->insert(['title' => 'Synthetic', 'slug' => 'synthetic-'.$id, 'published' => true, 'published_at' => '2025-01-01 00:00:00', 'language' => '', 'teaser' => null]);
+        }
+        $targets = new TargetRegistry([new SectionBinding('books', ContentKind::Book, '/books')]);
+        $query = new PublicContentQuery(DB::connection(), $targets, $policy, new DateTimeImmutable('2026-01-01T12:00:00+00:00'));
+        $lookup = new Lookup(ContentKind::Book, 'books', 'synthetic-1', Locale::English, [''], CategorySelection::unrestricted());
+        $records = $query->listing($lookup, 10);
+        $this->assertCount(10, $records);
+        foreach ($records as $record) {
+            $this->assertNull($record->toArray()['teaser']);
+            $this->assertSame('', $record->toArray()['language']);
+        }
+        $this->assertSame(Locale::Slovak, $policy->renderLocale);
+        $this->assertSame('[]', json_encode($policy, JSON_THROW_ON_ERROR));
+        $this->assertSame($policy, $policy->withRenderLocale(Locale::Slovak));
+        $localized = $policy->withRenderLocale(Locale::English);
+        $this->assertSame($localized, $localized->withRenderLocale(Locale::English));
     }
 }

@@ -23,12 +23,16 @@ final readonly class PublicContentQuery
 
     public function detail(Lookup $lookup): Resolution
     {
-        return ApprovedRecord::resolve($this->database, $this->targets, $lookup, $this->contentPolicy, $this->now);
+        $policy = $this->contentPolicy->withRenderLocale($lookup->locale);
+
+        return ApprovedRecord::resolve($this->database, $this->targets, $lookup, $policy, $this->now);
     }
 
     /** @return list<EntityData> */
     public function listing(Lookup $lookup, int $limit): array
     {
-        return ApprovedRecord::listing($this->database, $this->targets, $lookup, $this->contentPolicy, $this->now, $limit);
+        $policy = $this->contentPolicy->withRenderLocale($lookup->locale);
+
+        return ApprovedRecord::listing($this->database, $this->targets, $lookup, $policy, $this->now, $limit);
     }
 }
