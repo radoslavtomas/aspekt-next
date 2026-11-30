@@ -2,6 +2,7 @@
 
 namespace App\Support\RichContent;
 
+use App\Enums\Locale;
 use App\Support\Media\MediaResolution;
 use App\Support\Media\MediaResolver;
 use App\Support\Media\MediaStatus;
@@ -178,6 +179,7 @@ final class StructuralNormalizer
 
             return '';
         }
+        $this->reviewAttributes($node);
         $tag = $node->localName;
         if ($node->namespaceURI !== 'http://www.w3.org/1999/xhtml' || in_array($tag, self::DROP, true)) {
             $this->issue('unsafe_element');
@@ -222,9 +224,6 @@ final class StructuralNormalizer
             if ($this->render && $declarations !== '') {
                 $attrs['style'] = $declarations;
             }
-        }
-        if ($node->hasAttribute('style')) {
-            $this->issue('style_normalized');
         }
         $grid = $this->grid($node);
         if ($grid !== null) {
@@ -317,7 +316,16 @@ final class StructuralNormalizer
             }
         }
 
-        return $this->element($tag, $attrs, in_array($tag, ['br', 'hr', 'col'], true) ? null : $this->children($node));
+        $content = in_array($tag, ['br', 'hr', 'col'], true) ? null : $this->children($node);
+        if ($this->render && $tag === 'li' && ($attrs['data-type'] ?? '') === 'taskItem') {
+            $checked = ($attrs['data-checked'] ?? '') === 'true';
+            $label = $this->policy->renderLocale === Locale::English
+                ? ($checked ? 'Completed task: ' : 'Incomplete task: ')
+                : ($checked ? 'Dokončená úloha: ' : 'Nedokončená úloha: ');
+            $content = $this->element('span', ['class' => 'rc-task-state'], self::escape($label)).$content;
+        }
+
+        return $this->element($tag, $attrs, $content);
     }
 
     private function image(Element $node): string
@@ -365,17 +373,8 @@ final class StructuralNormalizer
 
     private function isAttachment(Element $node): bool
     {
-        $href = self::attribute($node, 'href');
-        if ($node->hasAttribute('data-rc-media') || $node->hasAttribute('data-id') || str_starts_with($href, '/storage/')) {
-            return true;
-        }
-        foreach ($this->policy->storageOrigins as $origin) {
-            if (str_starts_with($href, $origin.'/storage/')) {
-                return true;
-            }
-        }
-
-        return false;
+        return $node->hasAttribute('data-rc-media') || $node->hasAttribute('data-id')
+            || StoragePath::isReference(self::attribute($node, 'href'), $this->policy->storageOrigins);
     }
 
     private function attachment(Element $node): string
@@ -417,6 +416,15 @@ final class StructuralNormalizer
             $id = self::attribute($node, 'data-rc-id');
             try {
                 $descriptor = new EmbedDescriptor($provider, $id);
+                $children = array_values(array_filter(iterator_to_array($node->childNodes),
+                    static fn (Node $child): bool => ! ($child instanceof Text && trim($child->textContent) === '')));
+                $expectedLabel = $provider === 'youtube' ? 'Video on YouTube' : 'Video on Vimeo';
+                if (count($children) !== 1 || ! $children[0] instanceof Element
+                    || $children[0]->localName !== 'a' || self::attribute($children[0], 'href') !== $descriptor->url()
+                    || $children[0]->textContent !== $expectedLabel) {
+                    $descriptor = null;
+                    $this->issue('invalid_embed');
+                }
             } catch (\InvalidArgumentException) {
                 $this->issue('invalid_embed');
             }
@@ -518,6 +526,25 @@ final class StructuralNormalizer
     private static function attribute(Element $node, string $name): string
     {
         return $node->getAttribute($name) ?? '';
+    }
+
+    private function reviewAttributes(Element $node): void
+    {
+        foreach ($node->attributes as $attribute) {
+            if (str_starts_with(strtolower($attribute->name), 'on') || in_array($attribute->name, ['srcdoc', 'srcset', 'formaction'], true)) {
+                $this->issue('attribute_removed');
+            }
+        }
+        foreach (explode(' ', self::attribute($node, 'class')) as $class) {
+            if ($class !== '' && StyleTokens::classes($class, '') === []
+                && ! in_array($class, ['grid-layout', 'grid-layout-col', 'filament-tiptap-grid', 'filament-tiptap-grid__column',
+                    'filament-tiptap-grid-builder', 'filament-tiptap-grid-builder__column', 'checked-list'], true)) {
+                $this->issue('class_removed');
+            }
+        }
+        if ($node->hasAttribute('style')) {
+            $this->issue('style_normalized');
+        }
     }
 
     private static function escape(string $value): string
