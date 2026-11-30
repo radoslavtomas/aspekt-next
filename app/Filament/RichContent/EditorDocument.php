@@ -145,6 +145,12 @@ final class EditorDocument
                 if ($tag === null) {
                     throw new RichContentRejected('editor_node_unsupported');
                 }
+                if ($type === 'codeBlock') {
+                    // JSON text has already been interpreted. Match native
+                    // Tiptap's PRE > CODE serialization so HTML's special
+                    // PRE-leading-LF rule cannot consume user text again.
+                    $html = '<code>'.$html.'</code>';
+                }
                 if ($type === 'rcEmbed') {
                     $attrs = $node['attrs'] ?? [];
                     if (! is_array($attrs) || ! is_string($attrs['data-rc-embed'] ?? null) || ! is_string($attrs['data-rc-id'] ?? null)) {

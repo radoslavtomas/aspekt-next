@@ -10,6 +10,7 @@ use App\Support\Media\VerifiedMedia;
 use App\Support\RichContent\ContentPolicy;
 use App\Support\RichContent\RichContentRejected;
 use App\Support\RichContent\RichContentService;
+use Dom\HTMLDocument;
 use Livewire\Livewire;
 use Tests\Support\RichContentEditorHarness;
 use Tests\TestCase;
@@ -183,5 +184,22 @@ class RichContentEditorTest extends TestCase
         $this->boundary()->persist(['type' => 'doc', 'content' => [[
             'type' => 'heading', 'attrs' => $attributes,
         ]]]);
+    }
+
+    public function test_json_code_block_preserves_already_interpreted_leading_line_feeds(): void
+    {
+        $text = "\n\n  Synthetic code\n    second line\n";
+        $state = ['type' => 'doc', 'content' => [[
+            'type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => $text]],
+        ]]];
+        $this->assertSame('<pre><code>'.$text.'</code></pre>', (new EditorDocument(new ContentPolicy))->project($state));
+        $boundary = $this->boundary();
+        for ($i = 0; $i < 3; $i++) {
+            $html = $boundary->persist($state);
+            $document = HTMLDocument::createFromString('<!doctype html><html><head></head><body>'.$html.'</body></html>', 0, 'UTF-8');
+            $this->assertSame($text, $document->querySelector('pre')?->textContent);
+            $state = $boundary->hydrate($html);
+            $this->assertSame($text, $state['content'][0]['content'][0]['text']);
+        }
     }
 }
