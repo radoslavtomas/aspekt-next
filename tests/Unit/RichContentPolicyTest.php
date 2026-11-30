@@ -481,4 +481,58 @@ final class RichContentPolicyTest extends TestCase
             }
         }
     }
+
+    public function test_formatting_keeps_last_allowed_value_per_property_before_sorting_canonical_tokens(): void
+    {
+        $service = new RichContentService;
+        $cases = [
+            ['<p style="color:#ffffff;color:#000000">Text</p>', ['rc-color-000000'], ['rc-color-ffffff'], ['color:#000000']],
+            ['<p class="rc-color-ffffff rc-width-900 rc-align-right" style="color:#000000;width:20px;text-align:left">Text</p>',
+                ['rc-color-000000', 'rc-width-20', 'rc-align-left'], ['rc-color-ffffff', 'rc-width-900', 'rc-align-right'], ['color:#000000', 'width:20px', 'text-align:left']],
+            ['<p class="rc-bg-ffffff rc-bg-000000 rc-align-right rc-align-left" style="background-color:#a220e8;background-color:#000000;position:fixed">Text</p>',
+                ['rc-bg-000000', 'rc-align-left'], ['rc-bg-ffffff', 'rc-bg-a220e8', 'rc-align-right'], ['background-color:#000000', 'text-align:left']],
+        ];
+        foreach ($cases as [$html, $kept, $removed, $declarations]) {
+            $result = $service->transform('books', 'body', $html, new ContentPolicy);
+            foreach ($kept as $token) {
+                $this->assertStringContainsString($token, $result->canonical->toHtml());
+            }
+            foreach ($removed as $token) {
+                $this->assertStringNotContainsString($token, $result->canonical->toHtml());
+            }
+            foreach ($declarations as $declaration) {
+                $this->assertStringContainsString($declaration, $result->rendered->toHtml());
+            }
+            $this->assertSame($result->canonical->toHtml(), $service->transform('books', 'body', $result->canonical->toHtml(), new ContentPolicy)->canonical->toHtml());
+        }
+    }
+
+    public function test_immutable_policy_indexes_and_cached_fingerprint_are_reused_with_explicit_locale_copy(): void
+    {
+        $asset = new VerifiedMedia('files:1', 'same.jpg', 'image', 'image/jpeg', 'jpg', '20');
+        $duplicate = new VerifiedMedia('downloads:1', 'same.jpg', 'image', 'image/jpeg', 'jpg', '20');
+        $policy = new ContentPolicy(verifiedMedia: [$asset, $duplicate], missingKeys: ['missing.jpg']);
+        $this->assertSame($policy, $policy->withRenderLocale(Locale::Slovak));
+        $english = $policy->withRenderLocale(Locale::English);
+        $this->assertNotSame($policy, $english);
+        $this->assertSame($english, $english->withRenderLocale(Locale::English));
+        $this->assertSame($policy->verifiedMedia, $english->verifiedMedia);
+        $this->assertSame($policy->missingKeys, $english->missingKeys);
+        $this->assertNotSame($policy->fingerprint(), $english->fingerprint());
+        $this->assertSame($policy->fingerprint(), (new \ReflectionProperty(ContentPolicy::class, 'cachedFingerprint'))->getValue($policy));
+        $this->assertSame($asset, $policy->verifiedReference('same.jpg', 'image', 'files:1'));
+        $this->assertNull($policy->verifiedReference('same.jpg', 'image', null));
+        $this->assertNull($policy->verifiedReference('same.jpg', 'download', 'files:1'));
+        $this->assertTrue($policy->isMissing('missing.jpg'));
+        $this->assertFalse($policy->isMissing('same.jpg'));
+        $this->assertSame([], (new MediaResolver($policy))->resolveBatch([]));
+        $this->assertSame('[]', json_encode($english, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_policy_rejects_contradictory_media_evidence_with_indexed_keys(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('contradictory_media_evidence');
+        new ContentPolicy(verifiedMedia: [new VerifiedMedia('files:1', 'same.jpg', 'image', 'image/jpeg', 'jpg', '20')], missingKeys: ['same.jpg']);
+    }
 }
