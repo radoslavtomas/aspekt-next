@@ -180,8 +180,21 @@ final class EditorDocument
 
     private function wrap(string $tag, mixed $attributes, string $html): string
     {
-        if (! is_array($attributes) || count($attributes) > $this->policy->maxAttributes) {
+        if (! is_array($attributes)) {
             throw new RichContentRejected('attribute_limit');
+        }
+        $counted = 0;
+        foreach ($attributes as $name => $value) {
+            // Tiptap JSON includes every schema-global attribute as a nullable
+            // default. The fixed allowlist bounds those defaults, and they
+            // emit no HTML. Native level/textAlign and unknown keys still count
+            // when present; no arbitrary null-key exemption is granted.
+            if ($value === null && in_array($name, self::ATTRIBUTES, true)) {
+                continue;
+            }
+            if (++$counted > $this->policy->maxAttributes) {
+                throw new RichContentRejected('attribute_limit');
+            }
         }
         $output = '<'.$tag;
         foreach ($attributes as $name => $value) {
