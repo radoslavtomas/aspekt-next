@@ -202,4 +202,30 @@ class RichContentEditorTest extends TestCase
             $this->assertSame($text, $state['content'][0]['content'][0]['text']);
         }
     }
+
+    public function test_raw_pre_keeps_first_html_interpretation_across_editor_cycles(): void
+    {
+        $boundary = $this->boundary();
+        foreach ([0, 1, 2, 10] as $lineFeeds) {
+            $state = $boundary->hydrate('<pre>'.str_repeat("\n", $lineFeeds)."  Synthetic raw PRE\n</pre>");
+            $expected = str_repeat("\n", max(0, $lineFeeds - 1))."  Synthetic raw PRE\n";
+            for ($i = 0; $i < 3; $i++) {
+                $this->assertSame($expected, $state['content'][0]['content'][0]['text']);
+                $this->assertStringNotContainsString('rcCodeText', json_encode($state, JSON_THROW_ON_ERROR));
+                $state = $boundary->hydrate($boundary->persist($state));
+            }
+        }
+    }
+
+    public function test_client_cannot_supply_private_code_text_parse_metadata(): void
+    {
+        $text = "\n\nActual synthetic code";
+        $state = $this->boundary()->hydrate(['type' => 'doc', 'content' => [[
+            'type' => 'codeBlock', 'attrs' => ['rcCodeText' => 'FORGED TEXT'],
+            'content' => [['type' => 'text', 'text' => $text]],
+        ]]]);
+        $this->assertSame($text, $state['content'][0]['content'][0]['text']);
+        $this->assertStringNotContainsString('rcCodeText', json_encode($state, JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('FORGED TEXT', json_encode($state, JSON_THROW_ON_ERROR));
+    }
 }

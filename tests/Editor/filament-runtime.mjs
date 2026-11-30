@@ -29,7 +29,10 @@ try {
         unexpected.push(route.request().url())
         return route.abort()
     })
-    const initial = php('hydrate', '<h2 class="rc-align-center">Synthetic heading</h2>')
+    const codeText = '\n'.repeat(9) + 'Synthetic PRE\n  indented\n'
+    // The HTML parser interprets ten raw PRE-leading LF as nine text LF.
+    const initial = php('hydrate', '<h2 class="rc-align-center">Synthetic heading</h2><pre>\n' + codeText + '</pre>')
+    assert.ok(!JSON.stringify(initial).includes('rcCodeText'))
     const result = await page.evaluate(async ({ runtime, asset, initial }) => {
         const { default: makeComponent } = await import(runtime)
         const wrapper = document.createElement('div')
@@ -61,11 +64,19 @@ try {
     assert.equal(Object.keys(result.headingAttributes).length, 25)
     assert.equal(result.headingAttributes.level, 2)
     assert.equal(result.headingAttributes.textAlign, 'start')
-    const canonical = php('persist', JSON.stringify(result.state))
-    assert.match(canonical, /^<h2 class="rc-align-center">.*edited.*<\/h2>$/)
+    assert.equal(result.state.content[1].content[0].text, codeText)
+    let canonical = php('persist', JSON.stringify(result.state))
+    assert.match(canonical, /^<h2 class="rc-align-center">.*edited.*<\/h2>/)
+    for (let cycle = 0; cycle < 2; cycle++) {
+        const reopened = php('hydrate', canonical)
+        assert.equal(reopened.content[1].content[0].text, codeText)
+        assert.ok(!JSON.stringify(reopened).includes('rcCodeText'))
+        canonical = php('persist', JSON.stringify(reopened))
+        assert.ok(canonical.includes('<pre><code>' + codeText + '</code></pre>'))
+    }
     assert.equal(unexpected.length, 0, 'No unrelated requests')
     assert.deepEqual(errors, [])
-    console.log(`Chromium ${browser.version()}: full installed Filament editor edited 25-attribute heading -> canonical PHP persistence passed.`)
+    console.log(`Chromium ${browser.version()}: full installed Filament editor edited 25-attribute heading and HTML -> PHP editor -> browser -> save/reopen preserved exactly nine leading PRE LF; private parse metadata absent.`)
 } finally {
     await browser.close()
 }
